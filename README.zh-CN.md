@@ -2,11 +2,17 @@
 
 [English README](./README.md)
 
-DocNexus 是面向 Codex、Claude 等编码智能体的本地项目记忆工具。受 [GBrain](https://github.com/garrytan/gbrain) 启发，它用 Markdown 保存当前知识，并维护带来源的时间线。skills 负责提炼、查找和引用知识；轻量 CLI 管理文本及可重建的 PostgreSQL＋pgvector 投影，默认使用嵌入式 PGLite，也支持连接独立 Postgres。
+DocNexus 为 Codex、Claude 等编码智能体提供可跨会话使用的本地项目记忆。把技术决策、项目约定和排障经验保存为 Markdown，后续开发时可以让智能体查找并引用这些知识。项目受 [GBrain](https://github.com/garrytan/gbrain) 启发。
 
-智能体按需读取项目记忆，所有写入都需要用户授权。关键词查找直接读取文本；默认 recall 融合关键词与本地向量排名，并补充一跳图谱证据。CLI 不调用外部 LLM，随包发布的量化 ONNX 模型可离线加载。
+## 为什么用 DocNexus
 
-> **0.24.2 破坏性更新**：工作区格式 7 将 `.docnexus/` 程序文件与可配置的知识输出目录分开。安装时会清除识别出的旧工作区及其知识、来源和历史，不提供迁移；草稿格式 3、投影 schema 2 不变。0.25.0 另将 `document get` 默认输出改为仅当前正文，并引入 4000 字符精炼正文上限。
+- **项目知识可以随 Git 维护。** 直接阅读和比较 Markdown，和团队一起审阅变更，克隆后可从已提交的文本重建检索索引。
+- **回答可以追溯到来源。** 智能体引用前会阅读完整文档。每份托管文档都有来源和时间线，事实也有出处和生效时间。
+- **本地检索，开箱即用。** 默认召回结合关键词、随包 ONNX 模型生成的离线向量和一跳图谱证据。CLI 不调用外部 LLM，默认使用嵌入式 PGLite，也可接入已有的 Postgres＋pgvector 服务。
+- **写入前可以审阅。** 先预览封存草稿，再授权入库。审阅期间如果原文档发生变化，版本校验会拒绝过时的更新。
+- **在浏览器里查阅项目知识。** 运行 `docnexus view`，按分类浏览、跨页搜索，通过正文目录跳转到具体章节。
+
+0.29.0 的浏览器更新见 [Changelog](./CHANGELOG.md#0290--2026-11-19)。
 
 ## 安装时清理旧版本
 
@@ -25,7 +31,7 @@ npm install --prefix ./.docnexus --save-exact @rowansenne/docnexus
 
 `init --output-dir <父目录>` 会在 `<父目录>/docnexus/` 创建工作区；省略时使用 `docnexus/`。配置保存在 `.docnexus/project.json`，初始化后需显式 reset 才能更换。程序文件、skills、schema、草稿和检索索引都放在 `.docnexus/`。命令从项目根目录执行，其他位置使用 `--project-root <path>`；`status` 返回实际路径。升级使用 `...@latest`，恢复依赖使用 `npm ci --prefix ./.docnexus`。
 
-让智能体记住一条决策、解释项目约定或列出已保存文档即可。`docnexus/CONCEPTS.md` 是一张简短的分类路由表，指向 `docnexus/concepts/` 下按领域划分的概念文件。
+可以先对智能体说「记住我们关于刷新令牌轮换的决策，入库前给我看草稿」，之后在新会话里问「刷新令牌什么时候要轮换？请引用保存的决策」。按上面的配置，分类导航位于 `docs/knowledge/docnexus/CONCEPTS.md`。
 
 ## 工作区
 
@@ -65,7 +71,7 @@ docs/knowledge/docnexus/          # --output-dir docs/knowledge; 默认 docnexus
 
 `search` 对当前正文、路径、标题、摘要、标签、实体名称/别名和有效事实做字面匹配。`recall` 使用本地 `BAAI/bge-small-zh-v1.5` 生成 512 维向量并融合文档排名，返回代表片段、相邻片段和一跳图谱证据。`--category` 精确、区分大小写过滤；`uncategorized` 覆盖未分类文档。分数不是事实置信度。
 
-回答前应阅读完整文档，并引用 `docnexus/library/<file_path>`。含生成事实块的文件先使用 `document get` 刷新有效时间变化；证据不足或与代码冲突时应明确说明。
+回答前应阅读完整文档，并引用配置的 `library/` 目录下的文件。用 `docnexus status` 查看该目录。包含生成事实块时，先用 `document get` 刷新因有效时间变化而受影响的正文。证据不足或与代码冲突时应明确说明。
 
 事实只在所属 metadata 中定义一次，带稳定 id、来源和生效时间，正文用独立一行 `{{fact:fact_id}}` 引用。CLI 生成带来源的块，并跟随替代、到期和撤回；`document render` 刷新生成内容，没有后台定时器。
 
@@ -78,7 +84,7 @@ docs/knowledge/docnexus/          # --output-dir docs/knowledge; 默认 docnexus
 
 ## 文档浏览与查询
 
-运行 `./.docnexus/node_modules/.bin/docnexus view`，打开输出的本机 URL，即可查看分类分布，按标题、摘要、标签或路径搜索文档，并通过正文目录跳转章节。点击“收起左栏”可扩大阅读区。阅读区也会展示分类依据和事实来源。可用 `--port 4317` 指定端口，Ctrl+C 停止。浏览页只读，按需加载，每次请求都校验真源与事实时间。
+运行 `./.docnexus/node_modules/.bin/docnexus view`，打开输出的本机 URL，即可查看分类分布，按标题、摘要、标签或路径搜索文档。分类分布显示全库各类文档的数量和占比，搜索覆盖全库或所选分类的全部页面。可通过折叠式正文目录跳转章节，也可收起左栏扩大阅读区，展开后继续原来的搜索和页码。阅读区也会展示分类依据和事实来源。可用 `--port 4317` 指定端口，Ctrl+C 停止。浏览页只读，按需加载，每次请求都校验真源与事实时间。
 
 ```bash
 ./.docnexus/node_modules/.bin/docnexus document query --all
@@ -116,6 +122,8 @@ node .docnexus/skills/docnexus-library/scripts/query-documents.mjs --all
 ```bash
 ./.docnexus/node_modules/.bin/docnexus draft seal --id <draft_id> --file reviews/report.md --base-version new \
   --category codeReview --category-reason "Produced by the code-review skill"
+./.docnexus/node_modules/.bin/docnexus draft preview --id <draft_id>
+# 用户审阅并授权后执行
 ./.docnexus/node_modules/.bin/docnexus document add --draft <draft_id>
 ```
 
@@ -164,19 +172,23 @@ PGLite 是零配置默认引擎，首次索引同步或语义召回时创建 `.d
 init [--output-dir <directory>] [--agent claude|codex|all] [--git-remote <url>]
 doctor
 status
+protocol
 skills sync
 skills link --target claude|codex|all
 
 draft new [--slug auth]
 metadata validate --file .docnexus/drafts/<draft_id>/metadata.json
 draft seal --id <draft_id> --file auth/rotation.md [--base-version <record_version|new>] [--category <name> [--category-reason <basis>]]
+draft preview --id <draft_id>
 document add --draft <draft_id> [--replace]
 draft list [--status open|ready|ingested|invalid]
 draft discard --id <draft_id> --force
 
 search "Refresh token" [--limit 5] [--category codeReview]
-recall "Refresh token" [--limit 5] [--category codeReview]
+recall "Refresh token" [--limit 5] [--mode hybrid|vector] [--category codeReview]
 concepts [--type component] [--query auth] [--category <name>] [--format json|md]
+view [--port <port>]
+document query [--all | --page 1 --page-size 20] [--category <name>] [--revision <hash>]
 document list [--limit 50] [--tag auth]
 document get --id <id> [--include source,document,metadata,timeline,template]
 document render
@@ -194,7 +206,7 @@ embeddings install --from <model_dir> [--replace]
 reset --force
 ```
 
-工作区命令会在包版本变化时刷新 skills；`doctor` 只报告偏差。`file_path` 相对 `docnexus/library/`。写入需要用户授权；`--force` 和 `--replace` 记录已获得的授权。`--json` 提供稳定错误码，`docnexus protocol` 查看契约。需要受限证据时使用 `recall "问题" --return-unit section --context-budget 4000`，详见[证据交付](docs/architecture/evidence-delivery.zh-CN.md)。
+工作区命令会在包版本变化时刷新 skills，`doctor` 会报告偏差。`file_path` 相对于配置的 `library/` 目录。写入需要用户授权，要求使用 `--force` 或 `--replace` 的命令以相应参数表示已获得授权。`--json` 提供稳定错误码，可用 `docnexus protocol` 查看定义。需要控制返回证据的大小时，可使用 `recall "问题" --return-unit section --context-budget 4000`。详见[证据交付](docs/architecture/evidence-delivery.zh-CN.md)。
 
 ## 开发
 

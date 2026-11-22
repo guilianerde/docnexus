@@ -2,11 +2,17 @@
 
 [中文说明](./README.zh-CN.md)
 
-DocNexus is local project memory for coding agents such as Codex and Claude. Inspired by [GBrain](https://github.com/garrytan/gbrain), it keeps current knowledge as Markdown next to a source-attributed timeline. Skills refine, find and cite knowledge; a thin CLI manages text and rebuildable PostgreSQL + pgvector projections, using embedded PGLite by default or an external Postgres.
+DocNexus gives Codex, Claude and other coding agents project memory they can reuse across sessions. Save decisions, conventions and troubleshooting findings as Markdown, then ask the agent to find and cite them when working on the project. The project was inspired by [GBrain](https://github.com/garrytan/gbrain).
 
-Agents consult memory proactively, and every write requires user authorization. Keyword lookup reads text directly; default recall fuses keyword and local vector ranks with one-hop graph evidence. The CLI makes no external LLM calls, and the bundled quantized ONNX model loads offline.
+## Why DocNexus
 
-> **0.24.2 breaking change:** workspace format 7 separates `.docnexus/` program files from configurable knowledge output. Installation deletes recognized legacy workspaces, including knowledge, sources and history; no migration is provided. Draft manifest 3 and projection schema 2 are unchanged. 0.25.0 additionally defaults `document get` to the current body only and enforces the 4000-character refined-body limit.
+- **Keep knowledge in Git.** Read and diff the Markdown directly, share it with teammates, and rebuild the retrieval index from the committed text after cloning.
+- **Trace answers back to their sources.** Skills read full documents before citing them. Each managed document has a source and a timeline, and facts carry provenance and effective dates.
+- **Search locally with no database setup.** Default recall combines keyword matches, offline embeddings from the bundled ONNX model and one-hop graph evidence. The CLI makes no external LLM calls. Embedded PGLite is the default, with Postgres + pgvector available for existing deployments.
+- **Review changes before they become project memory.** Inspect the sealed draft before authorizing ingestion. Version checks reject stale updates when the underlying document changes during review.
+- **Browse project memory in a local viewer.** Run `docnexus view` to see what is saved by category, search across pages and jump between sections from the document outline.
+
+See the [changelog](./CHANGELOG.md#0290--2026-11-19) for the 0.29.0 viewer updates.
 
 ## Installation cleanup
 
@@ -25,7 +31,7 @@ npm install --prefix ./.docnexus --save-exact @rowansenne/docnexus
 
 `init --output-dir <parent>` creates `<parent>/docnexus/`; omit it to use `docnexus/`. The setting is stored in `.docnexus/project.json` and cannot change without an explicit reset. Program files, skills, schema, drafts and retrieval indexes stay in `.docnexus/`. Run commands from the project root or pass `--project-root <path>`; `status` prints the configured paths. Update with `...@latest` and restore dependencies with `npm ci --prefix ./.docnexus`.
 
-Ask the agent to remember a decision, explain a project convention or list saved documents. `docnexus/CONCEPTS.md` is a short category map routing to one concept file per domain under `docnexus/concepts/`.
+Try asking your agent to “Save our decision to rotate refresh tokens and show me the draft before writing it,” then in a later session ask “When do we rotate refresh tokens? Cite the saved decision.” The quick-start configuration puts the category map at `docs/knowledge/docnexus/CONCEPTS.md`.
 
 ## Workspace
 
@@ -65,7 +71,7 @@ Before a capture, the agent searches/recalls and reads plausible candidates in f
 
 `search` matches current bodies, paths, titles, summaries, tags, entity names/aliases and active facts. `recall` adds local 512-dimensional vectors from `BAAI/bge-small-zh-v1.5` and fuses document ranks; it returns a representative chunk, neighbors and one-hop graph evidence. `--category` filters exactly and case-sensitively, and `uncategorized` covers documents without a category. Scores are not confidence.
 
-Read the complete document before answering and cite `docnexus/library/<file_path>`. Use `document get` for files with generated fact blocks so effective-time changes are refreshed, and state evidence gaps or conflicts.
+Read the complete document before answering and cite the file under the configured `library/` directory. Run `docnexus status` to locate that directory. Use `document get` for files with generated fact blocks so effective-time changes are refreshed, and state evidence gaps or conflicts.
 
 Facts are defined once in their owner metadata with stable ids, provenance and effective times, then referenced on a standalone `{{fact:fact_id}}` line. The CLI renders attributed blocks and follows replacement, expiry and withdrawal; `document render` refreshes them. There is no background timer.
 
@@ -78,7 +84,7 @@ See the [fact workflow](skills/docnexus-extract/references/facts.md) for lifecyc
 
 ## Viewer and document query
 
-Run `./.docnexus/node_modules/.bin/docnexus view` and open the printed local URL. Browse the category distribution, search by title, summary, tag or path, and use the document outline to jump between sections. Collapse the left panels for a wider reader. The viewer also shows classification reasons and fact provenance. Use `--port 4317` to choose a port and Ctrl+C to stop. The viewer is read-only, loads on demand, and verifies canonical text and fact time on every request.
+Run `./.docnexus/node_modules/.bin/docnexus view` and open the printed local URL. The viewer shows project-wide category counts and proportions. Search titles, summaries, tags or paths across all pages or within a selected category. Use the collapsible Markdown outline to jump to a heading, or fold the sidebar for more reading space and reopen it to resume the same search and page. The viewer also shows classification reasons and fact provenance. Use `--port 4317` to choose a port and Ctrl+C to stop. The viewer is read-only, loads on demand, and verifies canonical text and fact time on every request.
 
 ```bash
 ./.docnexus/node_modules/.bin/docnexus document query --all
@@ -116,6 +122,8 @@ A caller can supply an explicit category and skip model classification:
 ```bash
 ./.docnexus/node_modules/.bin/docnexus draft seal --id <draft_id> --file reviews/report.md --base-version new \
   --category codeReview --category-reason "Produced by the code-review skill"
+./.docnexus/node_modules/.bin/docnexus draft preview --id <draft_id>
+# After the user reviews and authorizes the draft:
 ./.docnexus/node_modules/.bin/docnexus document add --draft <draft_id>
 ```
 
@@ -164,19 +172,23 @@ Use `./.docnexus/node_modules/.bin/docnexus` from the project root, or prefix a 
 init [--output-dir <directory>] [--agent claude|codex|all] [--git-remote <url>]
 doctor
 status
+protocol
 skills sync
 skills link --target claude|codex|all
 
 draft new [--slug auth]
 metadata validate --file .docnexus/drafts/<draft_id>/metadata.json
 draft seal --id <draft_id> --file auth/rotation.md [--base-version <record_version|new>] [--category <name> [--category-reason <basis>]]
+draft preview --id <draft_id>
 document add --draft <draft_id> [--replace]
 draft list [--status open|ready|ingested|invalid]
 draft discard --id <draft_id> --force
 
 search "Refresh token" [--limit 5] [--category codeReview]
-recall "Refresh token" [--limit 5] [--category codeReview]
+recall "Refresh token" [--limit 5] [--mode hybrid|vector] [--category codeReview]
 concepts [--type component] [--query auth] [--category <name>] [--format json|md]
+view [--port <port>]
+document query [--all | --page 1 --page-size 20] [--category <name>] [--revision <hash>]
 document list [--limit 50] [--tag auth]
 document get --id <id> [--include source,document,metadata,timeline,template]
 document render
@@ -194,7 +206,7 @@ embeddings install --from <model_dir> [--replace]
 reset --force
 ```
 
-Workspace commands refresh skills when the installed package version changes; `doctor` only reports drift. `file_path` is relative to `docnexus/library/`. Mutations require user authorization; `--force` and `--replace` record authorization already obtained. Use `--json` for stable failure codes and `docnexus protocol` for their definitions. For bounded evidence, run `recall "question" --return-unit section --context-budget 4000`; see [evidence delivery](docs/architecture/evidence-delivery.zh-CN.md).
+Workspace commands refresh skills when the installed package version changes. `doctor` reports drift. `file_path` is relative to the configured `library/` directory. Mutations require user authorization, which `--force` and `--replace` indicate for the commands that require them. Use `--json` for stable failure codes and `docnexus protocol` for their definitions. For bounded evidence, run `recall "question" --return-unit section --context-budget 4000`. See [evidence delivery](docs/architecture/evidence-delivery.zh-CN.md).
 
 ## Development
 
