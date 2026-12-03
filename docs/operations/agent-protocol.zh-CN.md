@@ -48,7 +48,18 @@ doctor 保留原有 `checks` 和 `recommendations`，新增 `protocol_version`�
 
 CLI 访问仍会执行既有的未完成事务恢复；“诊断/读取”不表示绕过恢复机制。
 
-## 可选知识 Git 仓库
+## 全局登记与 Git 托管
+
+使用支持全局登记的 CLI 时，从业务项目目录运行命令，或者用 `--project-root` 指定业务项目。首次登记用 `init --knowledge-dir <目录>`，并选择 `--git-remote <url>` 或 `--use-host-git`。成功的 `init` 返回 `project_id`、`workspace`、`internal_directory`、`git_mode` 与 `git_hooks`；`status` 提供 `project_id`、`workspace_path`、`internal_directory` 和 `git_mode`。
+
+| `git_mode` | Git 操作 |
+| --- | --- |
+| `standalone` | `sync` 显式提交并推送当前知识仓库。`sync --pull-only` 只获取并尝试快进。独立钩子校验暂存资料。 |
+| `host` | 使用业务 Git。`sync` 返回 `invalid_params`；`git hooks status` 与 `doctor` 返回健康的 `skipped`，原因是 `host_git_managed`。钩子的安装和卸载由业务仓库维护。 |
+
+默认检索范围为当前项目。显式使用 `--project <a,b>` 或 `--all-projects` 调用 `search`、`recall` 时，响应以 `projects[]` 分组并附带 `project_id`。读取特定项目的结果用 `--project <id> document get --id <document_id>`。全局模式下 `reset --force` 返回 `detached_project`，并保留本机登记和知识。
+
+## 项目本地 Git 行为
 
 `init --git-remote <url>` 对应 Node `initializeProject` 的可选 `gitRemote`，可用于新工作区或更新已有工作区的独立 `origin`。成功输出增加可选 `git: { repository, remote, branch }`，默认成功输出不变；未启用 Git 的工作区无需 Git，已有配置保持不变。Git 缺失返回 `git_unavailable`；宿主已跟踪工作区、仓库边界不符或 Git 操作失败返回 `git_operation_failed`。均不自动重试；初始化和 Git 配置可能部分完成，检查实际状态后再处理。该选项不执行提交或网络同步。`reset --force` 在保留 `.git` 时增加 `preserved_git: true`，历史及远程配置保留，当前知识被清空。
 
@@ -65,11 +76,11 @@ CLI `init` 的 `git_hooks`、`doctor` 的 `checks.git_hooks` 和 `git hooks stat
 用户或调用方 skill 已确定文档类型时，可在封存阶段指定分类，跳过本次写入的模型分类。例如 code-review skill 已准备好三份草稿产物：
 
 ```bash
-./.docnexus/node_modules/.bin/docnexus draft seal --id <draft_id> --file reviews/report.md \
+docnexus draft seal --id <draft_id> --file reviews/report.md \
   --base-version new --category codeReview \
   --category-reason "Produced by the code-review skill"
 # 审阅最终 metadata 和文档；含事实引用时同时审阅 preview_file。
-./.docnexus/node_modules/.bin/docnexus document add --draft <draft_id>
+docnexus document add --draft <draft_id>
 ```
 
 | CLI 参数 | Node `sealDraft` 输入 | 含义 |

@@ -11,13 +11,14 @@ Use `docnexus` from the bound project. For a project-local npm installation, sub
 
 ## Workspace
 
-Use `docnexus status` to find `workspace_path`, `library_path`, and `internal_directory`. In a shared setup, these point into the DocNexus home. Treat `docnexus/` paths below as examples for the project-local layout and use paths returned by the CLI for the active project.
+Use `docnexus status` to find `workspace_path`, `library_path`, and `internal_directory`. In global mode, these point into the registered knowledge checkout. Treat `docnexus/` paths below as examples for the project-local layout and use paths returned by the CLI for the active project.
 
 ```text
-Shared layout
+Registered layout
 .docnexus.json                    project binding in the business repository
-<home>/repo/<project_id>/         CONCEPTS.md, concepts/, library/, records/, impacts/
-<home>/state/<project_id>/        local drafts, retrieval data and recovery journal
+<home>/projects.json             local project IDs and checkout paths
+<knowledge-dir>/                 CONCEPTS.md, concepts/, library/, records/, impacts/
+<knowledge-dir>/.docnexus/        local drafts, retrieval data and recovery journal
 
 Project-local layout
 .docnexus/     package.json, package-lock.json, node_modules/, project.json,

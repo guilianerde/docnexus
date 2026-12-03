@@ -388,7 +388,7 @@ async function validateChangedKnowledge(root: string, context: GitContext, chang
   return documents.length;
 }
 
-export async function validateSharedStagedProject(root: string, indexFile?: string): Promise<number> {
+export async function validateRegisteredStagedProject(root: string, indexFile?: string): Promise<number> {
   const context = await gitContext(root);
   const index = indexFile ?? context.index;
   const changed = await changedKnowledge(context, index);

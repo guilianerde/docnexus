@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0 — 2026-12-03
+
+- Install one global DocNexus CLI and register each project with an explicit knowledge directory. Choose a standalone Git remote with `--git-remote` or track knowledge in the enclosing business repository with `--use-host-git`.
+- Keep drafts, indexes and recovery logs local to each knowledge workspace. Standalone repositories sync on explicit `docnexus sync`; host Git projects use normal business Git commands.
+- Scope automatic retrieval to the current project. Explicit `--project` and `--all-projects` scopes search or recall across locally registered projects.
+
 ## 0.29.0 — 2026-11-19
 
 - Show project-wide category counts and proportions in the local viewer. Search titles, summaries, tags and library paths across all pages or within a selected category.

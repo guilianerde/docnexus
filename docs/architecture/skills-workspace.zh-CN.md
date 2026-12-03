@@ -13,7 +13,13 @@ DocNexus 通过六个项目 skills 与编码智能体协作。需要理解和判
 | `docnexus-library` | 文档与草稿浏览、历史查看、人工编辑采纳、删除 |
 | `docnexus-maintain` | 文本诊断、目录刷新、skills 同步与重置 |
 
-## 目录配置（格式 7）
+## 全局登记
+
+全局安装后，从业务项目根目录运行 `docnexus init --name <项目ID> --knowledge-dir <目录>`，并选择 `--use-host-git` 或 `--git-remote <url>`。前者让业务 Git 跟踪知识，后者会克隆或绑定独立知识仓库。完整示例见[全局安装与 Git 托管](../../README.zh-CN.md#全局安装与-git-托管)。
+
+业务项目保留项目 ID 和 Agent 接入配置。全局包提供 CLI、Skills 和默认模型；工作区的 `.docnexus/` 保存本地状态并由 Git 忽略。自动查找只查当前项目，显式跨项目查找仅访问本机登记的知识工作区。独立仓库可以用 `docnexus sync` 手动同步；宿主模式使用业务仓库的 Git 命令。全局模式的 `reset --force` 只解除当前业务目录绑定和 Agent 接入。
+
+## 项目本地目录配置（格式 7）
 
 这是破坏性更新，不兼容旧工作区，不迁移旧数据；npm postinstall 强制删除识别出的旧版目录及其中知识、来源和历史。程序安装清单、依赖、skills、schema、草稿、检索索引和恢复日志统一放在项目根目录的 `.docnexus/`。
 
@@ -23,7 +29,7 @@ DocNexus 通过六个项目 skills 与编码智能体协作。需要理解和判
 
 ## 捕获
 
-`draft new` 返回 source、document、metadata 的项目相对路径。智能体仅写这些路径，CLI 管理 manifest 与最终产出。
+`draft new` 返回 source、document、metadata 的路径。全局模式返回绝对路径，项目本地模式返回项目相对路径。智能体仅写这些路径，CLI 管理 manifest 与最终产出。
 
 新增知识时，source 保留用户选择的原始材料。更新已有页面时，先读取已有当前知识、metadata 和时间线，产出合并后的完整文档；仍有效的约定不能因新材料只涉及部分内容而丢失。实体及关系可以为空。实体别名与可选事实来源、生效、到期、显式替代和撤回遵循 extract 的事实工作流；保留历史 fact id，在正文以独立一行 {{fact:fact_id}} 引用；解释写在生成块外，不复制可变事实值。`observed_at` 只对应当前来源明确给出的观察时间，新来源未知时移除旧值；事件日期、保存时间不代替观察时间，历史事实日期与出处保持独立。
 
@@ -31,7 +37,7 @@ DocNexus 通过六个项目 skills 与编码智能体协作。需要理解和判
 
 `draft preview --id <id>` 校验封存产物、目标版本和当前事实展开结果，返回完整正文、正文哈希与封存 manifest 的规范 JSON 哈希 `sealed_version`；seal 和入库结果返回相同版本以供关联。事实草稿仍生成 `preview.md`，普通草稿直接返回封存正文。预览不改 manifest、不写审阅收据、不增加入库门禁。观测器可证明哪个版本正文被交付，不能证明理解或用户批准；重新封存后需重新读取。
 
-`draft seal --file` 使用相对配置的 library 根目录的 `file_path`；封存和预览另返回最终项目相对路径 `library_path`，用于展示落点。封存入口拒绝误传的完整项目相对 library 前缀，错误包含建议路径及保留草稿 id、版本、分类参数的重试命令，且不写封存结果或修改 metadata。读取路径不增加此限制，已有重复前缀的记录仍可读取，不自动搬迁。
+`draft seal --file` 使用相对 library 根目录的 `file_path`。封存和预览另返回 `library_path`，用于展示落点。全局模式返回绝对落点，项目本地模式返回项目相对落点。项目本地封存入口拒绝误传的完整 library 前缀，错误包含建议路径及保留草稿 id、版本、分类参数的重试命令，且不写封存结果或修改 metadata。已有重复前缀的记录仍可读取。
 
 `document get` 与 `document query` 返回各文档的 `record_version`。更新草稿使用提炼读取时的 `--base-version <record_version>` 封存；新路径可使用 `--base-version new`。封存与入库各校验一次，冲突后必须复读合并，不能只刷新版本。`draft seal` 写入产物哈希。审阅展示目标路径、标题、摘要、实体及实际内容，授权覆盖该版本后再入库。产物变化须重新封存，并判断既有授权是否仍覆盖新内容。
 
@@ -60,7 +66,7 @@ DocNexus 通过六个项目 skills 与编码智能体协作。需要理解和判
 
 ## 主动读取
 
-初始化为 Claude 写入 `@docnexus/CONCEPTS.md`，为 Codex 写入需要时读取路由表的指引。`CONCEPTS.md` 只是不超过 3 KB 的分类路由表，每个分类一行，列出文档数、概念数、几个关键概念和对应的 `concepts/<分类>.md`。智能体根据用户问题、当前代码和任务目标判断是否检索：修改既有模块、行为、接口或约定，或依赖既有决策时主动 `recall`；路由表未列出某主题不构成跳过检索的理由。
+项目本地初始化可在 Claude 指引中导入 `CONCEPTS.md`，并在 Codex 指引中提示按需读取路由表。全局登记使用 `docnexus concepts --format md` 和当前业务项目的 CLI 指引。`CONCEPTS.md` 是不超过 3 KB 的分类路由表，每个分类一行，列出文档数、概念数、几个关键概念和对应的 `concepts/<分类>.md`。修改既有模块、行为、接口或约定，或依赖既有决策时主动 `recall`。路由表未列出某主题不构成跳过检索的理由。
 
 分类文件是 `recall` 之外的浏览路径：需要完整列出某领域、查找标准名称和别名以改写查询，或检索结果不足时再读，并可用 `--category` 缩小检索范围。每个生成文件硬性不超过 32 KB：超出时分类文件只保留文档和分页链接，概念按实体类型分页，单条概念的文档与关系列表截断并给出 `concepts --query` 指引。保存前先 search/recall，并用 `concepts --query` 精确核对名称；只在需要消歧或结果不足时浏览分类文件。分类应按领域而非文档体裁划分，体裁由实体类型表达。
 
@@ -80,15 +86,15 @@ DocNexus 通过六个项目 skills 与编码智能体协作。需要理解和判
 
 只读查找与浏览、目录生成可直接执行。写入、覆盖、采纳人工编辑、删除、丢弃草稿与 reset 必须有用户授权；已有明确授权不需重复询问。`--force`、`--replace` 表示 CLI 执行授权后的操作。
 
-删除同时移除当前知识、来源、metadata、记录、整个时间线和派生数据库条目。reset 删除知识数据及指向它的 skills 链接、带标记的智能体指令区块；保留 `.docnexus/` 内的 package.json、package-lock.json、node_modules 及其 .gitignore，避免删除正在执行的 CLI。保留安装文件时返回 preserved_installation: true；没有安装文件时 `.docnexus/` 整体移除。
+删除文档同时移除当前知识、来源、metadata、记录、整个时间线和派生数据库条目。全局模式的 reset 只解除当前业务目录的绑定及 Agent 接入。项目本地 reset 删除知识和接入，保留 `.docnexus/` 内的 npm 安装内容以便再次初始化；保留安装文件时返回 `preserved_installation: true`。
 
-## 独立安装目录
+## 项目本地安装目录
 
 在项目根目录执行 `npm install --prefix ./.docnexus --save-exact @rowansenne/docnexus`，通过 `./.docnexus/node_modules/.bin/docnexus` 调用；不要进入 `.docnexus/` 执行 init。安装时通过 postinstall 识别并删除根目录旧版 docnexus/ 及旧格式 .docnexus/ 数据，清理旧 skills 链接与指引；隐藏目录保留当前 npm 安装文件，格式 7 数据保持不变。识别仅限合法的旧格式标记或旧 docnexus/ npm 安装清单，不递归搜索项目，不跟随符号链接。旧 --prefix ./docnexus 位置拒绝安装；全局、npx、传递依赖和源码仓库跳过清理。postinstall 同时为已初始化的 Git 项目安装或更新本地钩子；首次安装延后到 CLI init 完成后设置，无 Git 仓库时跳过，设置失败只警告，CLI init 通过 git_hooks 返回健康结果，doctor 的 checks.git_hooks 复查脚本内容、执行权限、CLI 文件和当前 PATH 的 Node，非 Git 项目明确跳过。禁用生命周期脚本会跳过自动清理和安装时钩子更新，CLI init 仍拒绝旧格式并为有效项目设置钩子。
 
 首次初始化允许内部目录仅包含声明 DocNexus 依赖的 npm 清单、锁文件、依赖和可选 `.gitignore`；父目录下的 `docnexus/` 必须为空或仅包含有效 Git 元数据，父目录中的其他文件保留。
 
-## 分发与 Git
+## 项目本地分发与 Git
 
 skills 源文件随包分发，初始化复制到 `.docnexus/skills/`，再从 `.agents/skills/` 或 `.claude/skills/` 链接。六个官方副本、版本标记、生成 metadata schema、依赖、草稿、store 和 runtime 由 `.docnexus/.gitignore` 忽略。其他名称的自定义 skills 和 schema 仍可提交；升级替换官方副本，不在其中保存定制。
 

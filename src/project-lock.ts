@@ -9,22 +9,11 @@ import { sha256 } from "./hash.js";
 import { assertNoSymbolicLinks } from "./workspace-io.js";
 import { addUsageMetric } from "./usage-metrics.js";
 import { assertWorkspaceBranch } from "./workspace-git.js";
-import { sharedHome, sharedProjectId } from "./layout.js";
 
 const leases = new AsyncLocalStorage<ReadonlySet<string>>();
 
 /** Serialize local processes; the OS releases SQLite's lock even after SIGKILL. */
 export async function withProjectLock<T>(projectRoot: string, operation: () => Promise<T>, waitMs = 30_000, options: { rejectPendingTransaction?: boolean } = {}): Promise<T> {
-  const id = sharedProjectId(projectRoot);
-  if (id) return withPathLock(sharedHome(), async () => {
-    await assertNoSymbolicLinks(sharedHome(), `state/${id}`);
-    await assertNoSymbolicLinks(sharedHome(), `repo/${id}`);
-    return lockProject(projectRoot, operation, waitMs, options);
-  }, waitMs);
-  return lockProject(projectRoot, operation, waitMs, options);
-}
-
-async function lockProject<T>(projectRoot: string, operation: () => Promise<T>, waitMs: number, options: { rejectPendingTransaction?: boolean }): Promise<T> {
   return withPathLock(projectRoot, async (root, alreadyHeld) => {
     if (alreadyHeld) return operation();
     await assertNoSymbolicLinks(root, ".docnexus/project.json");

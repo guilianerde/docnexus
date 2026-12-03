@@ -1,6 +1,6 @@
 import { readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { displayPath, workspaceDirectory } from "./layout.js";
+import { displayPath, workspacePrefix } from "./layout.js";
 import { DocNexusError, rereadCommand } from "./errors.js";
 import { sha256, stableJson } from "./hash.js";
 import { isTimestamp } from "./metadata.js";
@@ -9,7 +9,7 @@ import { assertNoSymbolicLinks, atomicWrite, readIfExists } from "./workspace-io
 import { loadWorkspaceSnapshot, type WorkspaceSnapshot } from "./workspace-snapshot.js";
 import { normalizeManagedFilePath } from "./workspace-reader.js";
 
-const directory = (root: string) => `${workspaceDirectory(root)}/impacts`;
+const directory = (root: string) => `${workspacePrefix(root)}impacts`;
 const ID = /^impact_[a-f0-9]{16}$/;
 const DOCUMENT_ID = /^doc_[a-f0-9]{16}$/;
 const VERSION = /^[a-f0-9]{64}$/;

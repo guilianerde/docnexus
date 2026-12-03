@@ -7,7 +7,7 @@ description: Diagnose DocNexus text, PGLite/Postgres pgvector indexes, graph pro
 
 Use `docnexus` from the bound project. For a project-local npm installation, substitute `./.docnexus/node_modules/.bin/docnexus` in the examples. Use `--project-root <project>` from outside the project.
 
-Use `docnexus status` to find `workspace_path`, `library_path`, and `internal_directory`. In a shared setup, these point into the DocNexus home. Treat `docnexus/` paths below as examples for the project-local layout and use paths returned by the CLI for the active project.
+Use `docnexus status` to find `workspace_path`, `library_path`, and `internal_directory`. In global mode, these point into the registered knowledge checkout. Treat `docnexus/` paths below as examples for the project-local layout and use paths returned by the CLI for the active project.
 
 ## Diagnose
 
@@ -36,7 +36,7 @@ docnexus skills link --target claude
 
 `index sync` refreshes generated fact blocks, indexes new/changed current documents, removes obsolete projections, restores missing graph documents and refreshes `CONCEPTS.md` with the `concepts/` category files. Recall also runs it automatically. It reuses unchanged chunks and vectors; ordinary writes maintain HNSW incrementally. Entity aliases, fact validity and referenced fact changes invalidate affected projections. `document render` refreshes only generated Markdown blocks. These operations never adopt authored edits or append source history. A changed local embedding probe causes all current documents to be re-embedded. Skill linking also supports `codex` and `all`.
 
-Shared projects link the global package's official skills. Run `docnexus setup` once per machine and `docnexus init --agent <target>` to restore the links for each bound project. Project-local installations copy those skills to `.docnexus/skills/` and generate the schema under `.docnexus/schemas/`. After cloning a project-local installation, restore `.docnexus/project.json` and its knowledge, then run `npm ci --prefix ./.docnexus` followed by `init --agent <target>`.
+Registered projects link the global package's official skills. On a new machine, use `docnexus init --knowledge-dir <directory> --agent <target>` with `--git-remote <url>` for a standalone repository or `--use-host-git` for knowledge tracked by the business repository. On an already registered machine, run `docnexus init --agent <target>` to restore links. Project-local installations copy skills to `.docnexus/skills/`. After cloning a project-local installation, restore `.docnexus/project.json` and its knowledge, then run `npm ci --prefix ./.docnexus` followed by `init --agent <target>`.
 
 ## Repair
 
@@ -56,9 +56,9 @@ Records omit query text, document content, paths and credentials; pseudonyms are
 
 With recording enabled, record only explicit feedback: `docnexus usage feedback --rating useful|partial|miss [--reason needs_multihop|missing_document|irrelevant|truncated|stale|slow|other] [--event <event_id>]`. Without `--event`, it targets the latest recorded search/recall; use the id from `usage status` or the export when multiple queries are involved. Do not infer successful answers from nonempty candidates or invent ratings. Missing query text limits semantic diagnosis; timings and recorded paths through the system do not establish answer correctness. See packaged `docs/operations/usage-observation.zh-CN.md`.
 
-## Shared Git and reset
+## Registered knowledge Git and reset
 
-Run `docnexus sync` only on the user's explicit request to update the shared remote. It fetches and fast-forwards the shared branch, commits the current project's reviewed knowledge changes and pushes. If Git reports divergence or overlapping changes, review them with the user before proceeding. Shared hooks check staged units and leave conflict resolutions to the user. In this mode `reset --force` detaches the current business directory and preserves shared knowledge, Git history and local state.
+Check `git_mode` in `docnexus status`. In `standalone` mode, run `docnexus sync` only on the user's explicit request to update the separate remote. Use `sync --pull-only` to fetch and fast-forward without committing or pushing. In `host` mode, use the business repository's Git commands with the user's authorization. The business team manages its hooks, and DocNexus keeps `.docnexus/` ignored inside the knowledge directory. For either mode, review divergence or overlapping changes with the user. `reset --force` detaches the business directory and preserves the registration, knowledge, Git history and local state.
 
 ## Project-local Git and reset
 

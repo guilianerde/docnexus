@@ -18,7 +18,7 @@ function block(target: SkillsTarget, projectRoot: string, shared: boolean): stri
     "",
     "- From this project, use the global `docnexus` CLI. For earlier decisions or existing behavior, load the `docnexus-recall` skill and query this project's memory. Use `docnexus concepts --format md` to browse it.",
     "- Keep automatic retrieval within this project. Use `--project` or `--all-projects` only when the user explicitly asks for a different or wider scope.",
-    "- Offer to capture durable knowledge with the `docnexus` skill. Store it or run `docnexus sync` only with the user's explicit authorization.",
+    "- Offer to capture durable knowledge with the `docnexus` skill. Store or synchronize it only with the user's explicit authorization. Check `git_mode` in `docnexus status`: use business Git commands in host mode and `docnexus sync` in standalone mode.",
     END
   ].join("\n");
   // Claude Code expands `@path` imports in CLAUDE.md; the root map is size-capped so loading it stays cheap.

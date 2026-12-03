@@ -12,32 +12,51 @@ DocNexus 为 Codex、Claude 等编码智能体提供可跨会话使用的本地�
 - **写入前可以审阅。** 先预览封存草稿，再授权入库。审阅期间如果原文档发生变化，版本校验会拒绝过时的更新。
 - **在浏览器里查阅项目知识。** 运行 `docnexus view`，按分类浏览、跨页搜索，通过正文目录跳转到具体章节。
 
-0.29.0 的浏览器更新见 [Changelog](./CHANGELOG.md#0290--2026-11-19)。
+全局登记和两种 Git 托管方式见 [1.0.0 更新记录](./CHANGELOG.md#100--2026-12-03)。
 
 ## 安装时清理旧版本
 
 npm `postinstall` 会删除项目根目录中识别出的旧版 `docnexus/`（格式 1–6）以及 `.docnexus/` 下的旧数据，包括知识、来源和 Git 历史。npm 清单、锁文件和 `node_modules/` 会保留；无法识别的目录、外部符号链接目标、全局/npx 安装和源码仓库不受影响。该过程没有确认、迁移或备份。使用 `--ignore-scripts` 可跳过清理，但初始化仍会拒绝旧工作区。
 
-## 全局安装与共享知识库
+## 全局安装与 Git 托管
 
-需要 Node.js 22.13.0+、npm、Git 和可访问的知识仓库。先在本机配置一次，然后到业务项目执行：
+需要 Node.js 22.13.0+、npm、Git。全局安装一次，在业务项目中选择知识的 Git 托管方式。
+
+全局登记从 DocNexus 1.0.0 开始提供。
+
+### 独立知识仓库
 
 ```bash
 npm install -g @rowansenne/docnexus
-docnexus setup --git-remote <知识仓库地址>
-cd <业务项目目录>
-docnexus init --name payments --agent codex
+docnexus init --name payments --knowledge-dir ../knowledge/payments \
+  --git-remote git@example.com:team/payments-knowledge.git --agent codex
 docnexus status
 docnexus sync
 ```
 
-- 默认使用 `~/.docnexus`，可用绝对路径形式的 `DOCNEXUS_HOME` 覆盖。共享 Git 工作区在 `repo/`，知识按 `repo/<项目名>/` 保存。草稿、索引和事务日志保存在 `state/<项目名>/.docnexus/`。
-- `init` 默认用当前目录名生成项目名，并为 Codex 和 Claude Code 链接全局包的 Skills。用 `--agent none` 跳过接入。业务仓库可提交 `.docnexus.json`，本机的 Skills 链接由 `init` 重建。切到项目子目录也能识别绑定。绑定已存在的知识目录时使用 `docnexus init --name payments --bind`。已提交绑定的项目在新机器上完成 `setup` 后直接运行 `init`。
-- `docnexus sync` 是显式操作。它先获取远端更新并尝试快进，再验证、提交当前项目目录并推送共享分支。需要 Git 提交身份。分支分叉或有重叠的本地改动时，先在共享工作区处理后再重试。Git hooks 校验原生提交中各项目的暂存文档，冲突由用户解决。整个远程仓库共用 Git 访问权限。需要先更新本机共享目录时，可以在任意目录执行 `docnexus sync --pull-only`，只获取更新并快进。
-- 自动检索只查询当前项目。用户明确要求扩大范围时，运行 `docnexus --project payments,billing search "退款"` 或 `docnexus --all-projects recall "退款"`。结果按项目分组，`--limit` 对每个项目独立生效。可用 `docnexus --project billing document get --id <id>` 打开命中的完整文档。
-- 共享模式的 `reset --force` 只解除当前业务目录的绑定和接入，保留共享知识、Git 历史和本机项目状态。
+- `--knowledge-dir` 接受绝对路径或相对业务项目根目录的路径。目标目录直接作为 Git 工作区。`init` 会克隆远程，或校验现有独立克隆的 `origin` 后绑定它。推荐放在业务仓库外。如果放在业务仓库内，`init` 会拒绝外层 Git 已跟踪的目录，并将新目录加入外层仓库的忽略规则。
+- 在业务项目内手动运行 `docnexus sync`，它只拉取、验证、提交并推送该项目的知识仓库。只更新本地用 `docnexus sync --pull-only`。分支分叉或有重叠改动时，在对应知识仓库中处理后重试。
 
-已有项目本地工作区仍可使用。迁移时先备份原知识和草稿，在一个临时业务目录初始化共享项目，把原知识工作区的 `library/`、`records/`、`impacts/` 和 `categories.md` 复制到 `status` 返回的共享知识目录，再运行 `docnexus index sync`、`docnexus doctor` 和 `docnexus sync`。确认无误后备份移走原业务目录的 `.docnexus/project.json` 及旧 DocNexus Skills 链接，再在原目录用 `init --name <项目名> --bind` 接入。原工作区可继续作为历史备份。
+### 随业务仓库跟踪
+
+```bash
+docnexus init --name payments --knowledge-dir docs/knowledge \
+  --use-host-git --agent codex
+docnexus status
+```
+
+知识目录必须在业务项目所属的 Git 仓库内，知识和业务代码可在同一个提交中审阅。用业务仓库自己的 `git add`、`git commit`、`git pull` 和 `git push` 同步。DocNexus 将 `.docnexus/` 忽略规则写在知识目录内，业务 Git hooks 由团队维护。Monorepo 里的子项目可用 `docnexus --project-root <子项目> init ...` 明确绑定位置。首次登记时选择 `--use-host-git` 或 `--git-remote`。
+
+从项目本地模式切换时，先备份并移走旧的 `.docnexus/project.json` 和旧 DocNexus Skills 链接。可用 `--knowledge-dir` 直接登记业务 Git 已跟踪的原知识目录，前提是该目录没有自己的 `.git`，且本地状态没有被业务 Git 跟踪。迁移完成后用 `docnexus status` 确认 `git_mode: host`。已有全局登记的项目保持登记时选择的托管方式。
+
+### 登记与检索
+
+- 全局登记文件默认为 `~/.docnexus/projects.json`，记录项目 ID、本机知识目录和 Git 托管方式。用绝对路径形式的 `DOCNEXUS_HOME` 可更换登记位置。草稿、索引和事务日志保存在每个知识目录下 Git 忽略的 `.docnexus/`。
+- 业务仓库可提交只记录项目 ID 的 `.docnexus.json`。新机器用选定的 Git 托管方式运行 `init`。同一台机器可用 `docnexus init --name payments --bind` 连接已登记的目录。默认链接全局包的 Codex 和 Claude Code Skills，用 `--agent none` 跳过接入。
+- 自动检索只查询当前项目。用户明确要求扩大范围时，可以用 `docnexus --project payments,billing search "退款"` 或 `docnexus --all-projects recall "退款"` 查询本机已登记项目。结果按项目分组，`--limit` 对每个项目独立生效。用 `docnexus --project billing document get --id <id>` 打开完整文档。
+- 全局模式的 `reset --force` 只解除当前业务目录的绑定和接入，保留本机登记、知识、Git 历史和运行状态。
+
+已有项目本地工作区仍可使用。迁移时备份旧知识和草稿，在一个临时业务目录为同一项目 ID 初始化独立知识仓库，把旧工作区的 `library/`、`records/`、`impacts/` 和 `categories.md` 复制到新目录，再运行 `docnexus index sync`、`docnexus doctor` 和 `docnexus sync`。旧工作区也可以是之前单一共享仓库下的 `repo/<项目名>/`。确认后备份移走业务项目的旧 `.docnexus/project.json` 和旧项目本地 Skills 链接（如有），再在业务项目用 `init --name <项目名> --bind` 接入。保留原仓库可继续查看历史。
 
 ## 项目本地安装
 
@@ -53,6 +72,8 @@ npm install --prefix ./.docnexus --save-exact @rowansenne/docnexus
 `init --output-dir <父目录>` 会在 `<父目录>/docnexus/` 创建工作区；省略时使用 `docnexus/`。配置保存在 `.docnexus/project.json`，初始化后需显式 reset 才能更换。程序文件、skills、schema、草稿和检索索引都放在 `.docnexus/`。命令从项目根目录执行，其他位置使用 `--project-root <path>`；`status` 返回实际路径。升级使用 `...@latest`，恢复依赖使用 `npm ci --prefix ./.docnexus`。
 
 可以先对智能体说「记住我们关于刷新令牌轮换的决策，入库前给我看草稿」，之后在新会话里问「刷新令牌什么时候要轮换？请引用保存的决策」。按上面的配置，分类导航位于 `docs/knowledge/docnexus/CONCEPTS.md`。
+
+后续示例使用项目本地可执行文件。全局安装时，在已绑定的业务项目内改用 `docnexus`，实际知识目录以 `docnexus status` 为准。
 
 ## 工作区
 
@@ -132,7 +153,7 @@ node .docnexus/skills/docnexus-library/scripts/query-documents.mjs --all
 
 捕获流程：`draft new` → 写入三份产物 → `draft seal` → `draft preview --id <id>` → 用户审阅 → `document add --draft <id>`。预览返回封存正文、`document_hash` 和 `sealed_version`；事实、目标或产物变化后需合并、重新封存并重新预览。替换已有路径需要显式授权和 `--replace`。
 
-`draft seal --file` 只接收相对 library 根目录的路径，如 `dev/a.md`。封存和预览同时返回 `file_path` 及最终的项目相对路径 `library_path`，供审阅落点；不要把 `library_path` 传回 `--file`。封存会拦截当前配置的 library 前缀，给出保留版本和分类参数的修正命令。已有重复前缀的记录仍可读取。
+`draft seal --file` 接收相对 library 根目录的 `file_path`，如 `dev/a.md`。封存和预览另返回 `library_path` 供审阅落点。全局模式返回绝对落点，项目本地模式返回项目相对落点。项目本地模式若误传完整 library 前缀，封存会给出保留版本和分类参数的修正命令。
 
 更新草稿使用提炼读取时的 `--base-version <record_version>`；封存冲突后先复读合并再重新封存。封存会固定目标版本，入库会拒绝更新的正文、来源或分类变化。回归回放见[知识维护评估](docs/operations/knowledge-evaluation.zh-CN.md)。
 
@@ -150,7 +171,9 @@ node .docnexus/skills/docnexus-library/scripts/query-documents.mjs --all
 
 `init --agent` 会把 skills 链接到 `.agents/skills/` 或 `.claude/skills/`，并在 `AGENTS.md` 或 `CLAUDE.md` 写入带标记的指引区块；旧区块需重新运行以刷新。
 
-## Git 与手动编辑
+## 项目本地 Git 与手动编辑
+
+以下 Git 初始化和自动合并修复适用于项目本地安装。全局安装的独立和宿主仓库见[全局安装与 Git 托管](#全局安装与-git-托管)。
 
 默认不创建 Git 仓库。可显式启用独立知识仓库：
 
@@ -169,7 +192,7 @@ npm 安装/升级以及 CLI `init` 会在已初始化的知识工作区属于 Gi
 
 ## 数据库引擎
 
-PGLite 是零配置默认引擎，首次索引同步或语义召回时创建 `.docnexus/store/brain.pglite`。已有 Postgres＋pgvector 服务时，设置 `DOCNEXUS_DATABASE_URL` 后运行 `index sync`；凭据不写入项目文件。两种引擎共用 schema 和 SQL，文本仍是真源。投影可从文本重建，移动或克隆项目会得到独立 schema；`reset --force` 会先删除远程 schema。
+PGLite 是零配置默认引擎，首次索引同步或语义召回时在 `status` 返回的 `internal_directory` 下创建 `store/brain.pglite`。已有 Postgres＋pgvector 服务时，设置 `DOCNEXUS_DATABASE_URL` 后运行 `index sync`。两种引擎共用 schema 和 SQL，文本仍是真源。投影可从文本重建，移动或克隆项目会得到独立 schema。项目本地模式的 `reset --force` 会先删除远程 schema；全局模式解除绑定时会保留该 schema。
 
 ## 本地使用记录
 

@@ -7,7 +7,7 @@ description: Browse DocNexus documents and saved related-page impact work, resum
 
 Use `docnexus` from the bound project. For a project-local npm installation, substitute `./.docnexus/node_modules/.bin/docnexus` in the examples. Use `--project-root <project>` from outside the project.
 
-Use `docnexus status` to find `workspace_path`, `library_path`, and `internal_directory`. In a shared setup, these point into the DocNexus home. Treat `docnexus/` paths below as examples for the project-local layout and use paths returned by the CLI for the active project.
+Use `docnexus status` to find `workspace_path`, `library_path`, and `internal_directory`. In global mode, these point into the registered knowledge checkout. Treat `docnexus/` paths below as examples for the project-local layout and use paths returned by the CLI for the active project.
 
 Browse and curate what DocNexus holds.
 

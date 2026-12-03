@@ -16,7 +16,7 @@ import {
 import { ingestDraft } from "./document-service.js";
 import { manageGitHooks, runGitHook } from "./git-hooks.js";
 import { installProjectGitHooks } from "./git-hook-setup.js";
-import { displayPath, libraryRelativePath, sharedProjectId } from "./layout.js";
+import { displayPath, libraryRelativePath, registeredGitMode, sharedProjectId } from "./layout.js";
 import { validateMetadata } from "./metadata.js";
 import { initializeProject, requireInitializedProject } from "./project.js";
 import { recallEvidence } from "./recall-evidence.js";
@@ -125,7 +125,7 @@ const status: CommandHandler = async ({ projectRoot, host }) => {
   const skills = await inspectSkills(host ?? projectRoot, Boolean(host));
   return json({
     ...(await getManagedStatus(projectRoot)),
-    ...(host ? { project_root: host, project_id: sharedProjectId(projectRoot) } : {}),
+    ...(host ? { project_root: host, project_id: sharedProjectId(projectRoot), git_mode: registeredGitMode(projectRoot) } : {}),
     drafts: draftCounts,
     records,
     index: await inspectRetrievalIndex(projectRoot),

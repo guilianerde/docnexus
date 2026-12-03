@@ -6,15 +6,15 @@
 
 ## 调用
 
-项目已初始化并安装对应版本的 DocNexus 后，从项目目录执行：
+项目已初始化后，从业务项目目录执行以下命令。用 `--project-root` 可从其他目录指定业务项目；项目本地安装可将示例中的 `docnexus` 换成 `./.docnexus/node_modules/.bin/docnexus`。
 
 ```bash
-./.docnexus/node_modules/.bin/docnexus document query --all
-./.docnexus/node_modules/.bin/docnexus document query --page 1 --page-size 20
-./.docnexus/node_modules/.bin/docnexus document query --category architecture --page 1 --page-size 20
+docnexus document query --all
+docnexus document query --page 1 --page-size 20
+docnexus document query --category architecture --page 1 --page-size 20
 ```
 
-编排层提供的独立接口脚本使用相同参数，委托项目内安装的 CLI：
+编排层脚本使用相同参数并转调 CLI。下面前两个路径适用于项目本地安装；全局模式直接运行上述 CLI 命令即可，也可调用全局包附带的脚本：
 
 ```bash
 node .docnexus/skills/docnexus-library/scripts/query-documents.mjs --all
@@ -40,8 +40,8 @@ const second = await queryDocuments(projectRoot, {
 ## 本地只读浏览页
 
 ```bash
-./.docnexus/node_modules/.bin/docnexus view
-./.docnexus/node_modules/.bin/docnexus --project-root /path/to/project view --port 4317
+docnexus view
+docnexus --project-root /path/to/project view --port 4317
 ```
 
 命令启动固定项目的本地服务，仅绑定 `127.0.0.1`。默认自动选择空闲端口，打开终端输出的 URL；Ctrl+C 停止服务。目标项目必须先初始化，不会自动导入当前仓库文件。
@@ -61,7 +61,7 @@ Markdown 禁用原始 HTML，只将 HTTP/HTTPS 链接显示为可点击外链；
 | 字段 | 含义 |
 | --- | --- |
 | `schema_version` | 当前接口结构版本为 1 |
-| `project_root` | 查询所属项目的真实路径 |
+| `project_root` | 查询使用的真实路径。全局登记模式是知识工作区，项目本地模式是业务项目根目录。 |
 | `generated_at` | 这次正文和事实状态使用的 UTC 时间快照 |
 | `revision` | 文本、分类与有效事实状态对应的 SHA-256 快照标识 |
 | `total_documents` | 项目全部托管文档数量 |
@@ -98,7 +98,7 @@ Node 异常的 code 为 `document_revision_changed`，current_revision 给出新
 项目方向、新知识或文档用途变化时，模型可以复核相关文档。分类重命名、合并或拆分通过修改受影响文档的 category 实现，文件和事实不必移动、复制或删除：
 
 ```bash
-./.docnexus/node_modules/.bin/docnexus document classify --id <document_id> \
+docnexus document classify --id <document_id> \
   --category "接口契约" \
   --reason "结合项目 API 规范与已有端点文档，本文定义请求响应约定" \
   --revision <query_revision>

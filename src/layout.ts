@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DocNexusError, parseJsonArtifact } from "./errors.js";
 
 export const PROJECT_FORMAT_VERSION = 7;
@@ -9,6 +9,8 @@ export const INTERNAL_DIRNAME = ".docnexus";
 export const WORKSPACE_DIRNAME = "docnexus";
 export const WORKSPACE_INSTALLATION_ENTRIES = ["package.json", "package-lock.json", "node_modules"];
 const initializing = new AsyncLocalStorage<{ root: string; directory: string }>();
+export type RegisteredGitMode = "standalone" | "host";
+const registered = new AsyncLocalStorage<{ root: string; id: string; gitMode: RegisteredGitMode }>();
 export const SHARED_BINDING = ".docnexus.json";
 export const SHARED_PROJECT_MARKER = ".docnexus-project.json";
 
@@ -27,8 +29,17 @@ export function isSharedProjectId(value: unknown): value is string {
 }
 
 export function sharedProjectId(root: string): string | undefined {
-  const id = basename(root);
-  return isSharedProjectId(id) && dirname(resolve(root)) === join(sharedHome(), "state") ? id : undefined;
+  const project = registered.getStore();
+  return project?.root === resolve(root) ? project.id : undefined;
+}
+
+export function registeredGitMode(root: string): RegisteredGitMode | undefined {
+  const project = registered.getStore();
+  return project?.root === resolve(root) ? project.gitMode : undefined;
+}
+
+export function withRegisteredWorkspace<T>(root: string, id: string, operation: () => Promise<T>, gitMode: RegisteredGitMode = "standalone"): Promise<T> {
+  return registered.run({ root, id, gitMode }, operation);
 }
 
 export function displayPath(root: string, path: string): string {
@@ -57,8 +68,7 @@ export function normalizeOutputDirectory(projectRoot: string, value: string): st
 }
 
 export function workspaceDirectory(projectRoot: string): string {
-  const id = sharedProjectId(projectRoot);
-  if (id) return `../../repo/${id}`;
+  if (sharedProjectId(projectRoot)) return ".";
   const pending = initializing.getStore();
   if (pending?.root === resolve(projectRoot)) return join(pending.directory, WORKSPACE_DIRNAME).split(sep).join("/");
   let text: string;
@@ -112,11 +122,16 @@ export function conceptShardsPath(projectRoot: string): string {
 }
 
 export function recordRelativePath(documentId: string, projectRoot: string): string {
-  return `${workspaceDirectory(projectRoot)}/records/${documentId}`;
+  return `${workspacePrefix(projectRoot)}records/${documentId}`;
 }
 
 export function libraryRelativePath(filePath: string, projectRoot?: string): string {
-  return `${projectRoot ? workspaceDirectory(projectRoot) : WORKSPACE_DIRNAME}/library/${filePath}`;
+  return `${projectRoot ? workspacePrefix(projectRoot) : `${WORKSPACE_DIRNAME}/`}library/${filePath}`;
+}
+
+export function workspacePrefix(projectRoot: string): string {
+  const directory = workspaceDirectory(projectRoot);
+  return directory === "." ? "" : `${directory}/`;
 }
 
 /** Retrieval data is local and rebuildable; it never lives in the knowledge output. */

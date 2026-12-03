@@ -2,7 +2,7 @@ import { lstat, readdir, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 import { withProjectLock } from "./project-lock.js";
 import { assertNoSymbolicLinks, atomicWrite, readIfExists } from "./workspace-io.js";
-import { conceptIndexPath, conceptShardsPath, sharedProjectId, WORKSPACE_DIRNAME, workspaceDirectory } from "./layout.js";
+import { conceptIndexPath, conceptShardsPath, WORKSPACE_DIRNAME, workspaceDirectory } from "./layout.js";
 import { listRecordFiles, readRecordMetadata } from "./workspace-reader.js";
 import type { EntityType, RelationshipType } from "./types.js";
 import { resolveKnowledge, type KnowledgeDocument } from "./knowledge.js";
@@ -113,7 +113,7 @@ function truncate(value: string, length: number): string {
   return value.length > length ? `${value.slice(0, length - 1)}…` : value;
 }
 
-const navigationRoot = (root?: string) => root ? sharedProjectId(root) ?? workspaceDirectory(root) : WORKSPACE_DIRNAME;
+const navigationRoot = (root?: string) => root ? workspaceDirectory(root) : WORKSPACE_DIRNAME;
 
 function documentLine(document: ConceptIndex["documents"][number], projectRoot?: string): string {
   return truncate(`- **${document.title}** — ${truncate(document.summary, MAX_DESCRIPTION_LENGTH)} → \`${navigationRoot(projectRoot)}/library/${document.file_path}\``, MAX_LINE_LENGTH);

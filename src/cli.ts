@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { DocNexusError, asDocNexusError, errorEnvelope } from "./errors.js";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { existsSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { runDoctor } from "./doctor.js";
 import { ensureManagedWorkspace } from "./managed-documents.js";
 import { requireInitializedProject } from "./project.js";
@@ -12,9 +12,9 @@ import { startDocumentViewer } from "./viewer.js";
 import { observeUsage } from "./usage.js";
 import { resolveCommand } from "./cli-commands.js";
 import { json, parseOptions, requireKnownOptions, takeFlag } from "./cli-options.js";
-import { internalPath, isSharedProjectId, projectMarkerPath, sharedProjectId } from "./layout.js";
-import { detachSharedProject, findProjectRoot, initializeSharedProject, listSharedProjects, readSharedBinding, setupSharedRepository, sharedProjectRoot, sharedSetupExists, syncSharedRepository } from "./shared-project.js";
-import { checkSharedGitCommit, manageSharedGitHooks } from "./shared-git-hooks.js";
+import { isSharedProjectId, sharedProjectId } from "./layout.js";
+import { detachSharedProject, findProjectRoot, initializeRegisteredProject, listRegisteredProjects, readKnowledgeIdentity, readSharedBinding, syncRegisteredProject, withRegisteredProject } from "./registered-project.js";
+import { checkRegisteredGitCommit, manageRegisteredGitHooks } from "./registered-git-hooks.js";
 
 export interface RunCliDependencies {
   doctor?: typeof runDoctor;
@@ -33,56 +33,57 @@ export async function runCli(
     const invocation = parseInvocation(argv, cwd);
     const { projectRoot: host, scope } = invocation;
     if (scope) {
-      const ids = scope === "all" ? await listSharedProjects() : [...new Set(scope)];
+      const ids = scope === "all" ? await listRegisteredProjects() : [...new Set(scope)];
       const fullDocument = invocation.argv[0] === "document";
       const projects = [];
       for (const id of ids) {
-        const root = await sharedProjectRoot(id);
-        const result = { project_id: id, ...JSON.parse(await runProjectCommand({ ...invocation, projectRoot: root }, dependencies)) };
+        const result = await withRegisteredProject(id, async root => ({
+          project_id: id, ...JSON.parse(await runProjectCommand({ ...invocation, projectRoot: root }, dependencies))
+        }));
         if (fullDocument) return json(result);
         projects.push(result);
       }
       return json({ projects });
     }
     const [command, ...args] = invocation.argv;
-    if (command === "git" && args.length === 1 && args[0] === "shared-check") return json(await checkSharedGitCommit(cwd));
+    if (command === "git" && args.length === 1 && args[0] === "knowledge-check") {
+      const id = await readKnowledgeIdentity(cwd);
+      if (!id) throw new DocNexusError("invalid_params", "Run the knowledge Git check from its repository root.");
+      return json(await checkRegisteredGitCommit(cwd, id));
+    }
     if (command === "setup") {
-      requireKnownOptions(args, ["--git-remote"], () => "Usage: docnexus setup --git-remote <url>");
-      return json(await setupSharedRepository(parseOptions(args)["git-remote"], cwd));
+      throw new DocNexusError("invalid_params", "Register a knowledge directory with docnexus init --knowledge-dir <directory> and --git-remote or --use-host-git.");
     }
     const id = await readSharedBinding(host);
     if (id && command === "git") {
-      if (args[0] === "hooks" && args.length === 2) return json(await manageSharedGitHooks(args[1]));
+      if (args[0] === "hooks" && args.length === 2) return withRegisteredProject(id, async root => json(await manageRegisteredGitHooks(root, args[1])));
       throw new DocNexusError("invalid_params", "Usage: docnexus git hooks install|status|uninstall");
     }
     if (command === "init") {
-      const [bind, optionsArgs] = takeFlag(args, "--bind");
-      requireKnownOptions(optionsArgs, ["--name", "--agent", "--git-remote", "--output-dir"], option => `unknown init option: ${option}`);
+      const [bind, remaining] = takeFlag(args, "--bind");
+      const [useHostGit, optionsArgs] = takeFlag(remaining, "--use-host-git");
+      requireKnownOptions(optionsArgs, ["--name", "--agent", "--git-remote", "--output-dir", "--knowledge-dir"], option => `unknown init option: ${option}`);
       const options = parseOptions(optionsArgs);
-      const localOptions = options["output-dir"] !== undefined || options["git-remote"] !== undefined;
-      const requestedShared = id !== undefined || bind || options.name !== undefined;
-      if (requestedShared && localOptions) throw new DocNexusError("invalid_params", "Shared init cannot use --git-remote or --output-dir. Configure the remote with docnexus setup.");
-      const localProject = existsSync(projectMarkerPath(host)) || existsSync(join(internalPath(host), "package.json"));
-      if (requestedShared || (!localOptions && sharedSetupExists() && !localProject)) {
+      if (id || bind || useHostGit || options.name !== undefined || options["knowledge-dir"] !== undefined) {
+        if (options["output-dir"] !== undefined) throw new DocNexusError("invalid_params", "Use --knowledge-dir for registered projects; --output-dir selects a project-local workspace.");
         const agents = options.agent === "none" ? [] : parseSkillsTargets(options.agent ?? "all");
-        return json(await initializeSharedProject(host, options.name, bind, agents));
+        return json(await initializeRegisteredProject(host, { name: options.name, directory: options["knowledge-dir"], remote: options["git-remote"], useHostGit, bind, agents }));
       }
     }
     if (command === "sync") {
-      if (args.length === 1 && args[0] === "--pull-only") return json(await syncSharedRepository());
+      if (!id) throw new DocNexusError("project_not_initialized", "Run sync from a business project bound to a knowledge repository.");
+      if (args.length === 1 && args[0] === "--pull-only") return json(await syncRegisteredProject(id, { pullOnly: true }));
       requireKnownOptions(args, ["--message"], () => "Usage: docnexus sync [--message <message> | --pull-only]");
-      if (!id) throw new DocNexusError("project_not_initialized", "Bind this project with docnexus init, or run docnexus sync --pull-only to fetch shared knowledge.");
-      return json(await syncSharedRepository(id, parseOptions(args).message));
+      return json(await syncRegisteredProject(id, { message: parseOptions(args).message }));
     }
     if (id && command === "reset") {
       if (args.some(arg => arg !== "--force")) throw new DocNexusError("invalid_params", "Usage: docnexus reset --force");
       return json(await detachSharedProject(host, args.includes("--force")));
     }
     if (id && command !== "protocol") {
-      const root = await sharedProjectRoot(id);
-      return await runProjectCommand({ ...invocation, projectRoot: root }, dependencies, host);
+      return await withRegisteredProject(id, root => runProjectCommand({ ...invocation, projectRoot: root }, dependencies, host));
     }
-    if (sharedProjectId(host)) throw new DocNexusError("invalid_params", "Run from a bound business directory or select a project explicitly for retrieval.");
+    if (command !== "protocol" && await readKnowledgeIdentity(host)) throw new DocNexusError("invalid_params", "Run from a bound business directory or select a project explicitly for retrieval.");
     return await runProjectCommand(invocation, dependencies);
   } catch (error) { throw asDocNexusError(error); }
 }
@@ -130,9 +131,9 @@ async function preflightWorkspace(projectRoot: string, syncingSkills: boolean): 
 }
 
 const USAGE = `Setup
-  docnexus setup --git-remote <url>
-  docnexus init [--name <project_id>] [--bind] [--agent claude|codex|all|none]
-  docnexus sync [--message <message> | --pull-only]
+  docnexus init [--name <project_id>] --knowledge-dir <directory> (--git-remote <url> | --use-host-git) [--agent claude|codex|all|none]
+  docnexus init --name <project_id> --bind [--agent claude|codex|all|none]
+  docnexus sync [--message <message> | --pull-only]  # Standalone Git mode; host mode uses business Git
   docnexus init [--output-dir <directory>] [--agent claude|codex|all] [--git-remote <url>]
   docnexus --project-root path/to/project init [--git-remote <url>]
   docnexus skills sync
@@ -143,7 +144,7 @@ const USAGE = `Setup
 
 Capture (extract -> seal -> ingest)
   docnexus draft new [--slug auth]
-  docnexus metadata validate --file .docnexus/drafts/<draft_id>/metadata.json
+  docnexus metadata validate --file <metadata path returned by draft new>
   docnexus draft seal --id <draft_id> --file <library-relative.md> [--base-version <record_version|new>] [--category <name> [--category-reason <basis>]]
   docnexus draft preview --id <draft_id>
   docnexus document add --draft <draft_id> [--replace]
@@ -246,8 +247,8 @@ export async function runMain(argv: string[], cwd = process.cwd()): Promise<void
         throw new DocNexusError("invalid_params", "Usage: docnexus view [--port 0]");
       }
       const id = await readSharedBinding(invocation.projectRoot);
-      const root = id ? await sharedProjectRoot(id) : invocation.projectRoot;
-      const viewer = await startDocumentViewer(root, args.length ? Number(args[1]) : 0);
+      const port = args.length ? Number(args[1]) : 0;
+      const viewer = id ? await withRegisteredProject(id, root => startDocumentViewer(root, port)) : await startDocumentViewer(invocation.projectRoot, port);
       process.stdout.write(`DocNexus document viewer: ${viewer.url}\nProject: ${invocation.projectRoot}\nRead-only · Ctrl+C to stop\n`);
       const stop = () => { void viewer.close().catch(() => { process.exitCode = 1; }); };
       process.once("SIGINT", stop);

@@ -3,7 +3,7 @@ import { lstat, realpath } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { DocNexusError } from "./errors.js";
-import { sharedHome, sharedProjectId, workspacePath, workspaceDirectory } from "./layout.js";
+import { registeredGitMode, workspacePath, workspaceDirectory } from "./layout.js";
 import { assertNoSymbolicLinks, atomicWrite, readIfExists } from "./workspace-io.js";
 
 const execute = promisify(execFile);
@@ -24,7 +24,7 @@ export interface WorkspaceGitPlan {
   existingRepository: boolean;
 }
 
-async function git(root: string, args: string[], allow?: "no_repository" | "detached", raw = false, options: GitOptions = {}): Promise<string | undefined> {
+async function git(root: string, args: string[], allow?: "no_repository" | "detached" | "not_ignored", raw = false, options: GitOptions = {}): Promise<string | undefined> {
   // Inherited Git routing must not redirect an operation into the business repository.
   try {
     const execution = execute("git", ["-C", root, ...args], { env: gitEnvironment(options.indexFile), timeout: options.timeout ?? 10_000, maxBuffer: 16 * 1024 * 1024 });
@@ -36,7 +36,7 @@ async function git(root: string, args: string[], allow?: "no_repository" | "deta
     const failure = error as { code?: string | number; stderr?: string };
     if (failure.code === "ENOENT") throw new DocNexusError("git_unavailable", "Install Git to configure or use a Git-managed workspace; workspaces without Git setup do not require it.");
     if (allow === "no_repository" && failure.stderr?.includes("not a git repository")) return undefined;
-    if (allow === "detached" && failure.code === 1) return undefined;
+    if ((allow === "detached" || allow === "not_ignored") && failure.code === 1) return undefined;
     // Native driver messages can contain credentials from the remote or local config.
     throw new DocNexusError("git_operation_failed", `Git ${args[args[0] === "--literal-pathspecs" ? 1 : 0]} failed; inspect repository permissions and configuration before retrying.`);
   }
@@ -45,6 +45,21 @@ async function git(root: string, args: string[], allow?: "no_repository" | "deta
 /** Run Git without inherited routing, hook recursion, trimming or pathspec interpretation. */
 export async function runWorkspaceGit(root: string, args: string[], options: GitOptions = {}): Promise<string> {
   return (await git(root, ["--literal-pathspecs", ...args], undefined, true, options))!;
+}
+
+export async function containingGitRepository(directory: string): Promise<string | undefined> {
+  const root = await git(directory, ["rev-parse", "--show-toplevel"], "no_repository");
+  return root === undefined ? undefined : realpath(root);
+}
+
+export async function assertRegisteredStateIgnored(root: string): Promise<void> {
+  if (!(await isGitIgnored(root, ".docnexus/"))) {
+    throw new DocNexusError("git_operation_failed", "The knowledge checkout must ignore .docnexus/. Restore its ignore rule before syncing.");
+  }
+}
+
+export async function isGitIgnored(root: string, path: string): Promise<boolean> {
+  return await git(root, ["check-ignore", "--quiet", "--", path], "not_ignored") !== undefined;
 }
 
 export interface GitTreeEntry { mode: string; type: string; oid: string }
@@ -128,8 +143,10 @@ async function assertSingleBranch(root: string, branch: string): Promise<void> {
 
 /** A pin lives outside the checkout so switching to an older commit cannot erase it. */
 export async function assertWorkspaceBranch(root: string): Promise<void> {
-  if (sharedProjectId(root)) {
-    await sharedRepositoryBranch(sharedHome());
+  const mode = registeredGitMode(root);
+  if (mode === "host") return;
+  if (mode === "standalone") {
+    await registeredRepositoryBranch(root);
     return;
   }
   const metadata = await lstat(join(workspacePath(root), ".git")).catch(error => {
@@ -150,15 +167,23 @@ export async function assertWorkspaceBranch(root: string): Promise<void> {
   await assertSingleBranch(root, policy.branch);
 }
 
-export async function sharedRepositoryBranch(home: string): Promise<string> {
-  const repository = join(home, "repo");
-  const pinPath = "repo/.git/docnexus-shared-branch";
-  await assertNoSymbolicLinks(home, pinPath);
-  await assertNoSymbolicLinks(home, "repo/.git/HEAD");
-  const branch = (await readIfExists(join(home, pinPath)))?.trim();
-  if (!branch) throw new DocNexusError("project_not_initialized", "Shared repository is missing; run docnexus setup --git-remote <url>.");
+const registeredBranchPin = ".git/docnexus-project-branch";
+
+export async function registeredRepositoryBranch(repository: string): Promise<string> {
+  await assertNoSymbolicLinks(repository, registeredBranchPin);
+  await assertNoSymbolicLinks(repository, ".git/HEAD");
+  const branch = (await readIfExists(join(repository, registeredBranchPin)))?.trim();
+  if (!branch) throw new DocNexusError("project_not_initialized", "Knowledge Git branch is not configured; rerun docnexus init.");
   const head = (await readIfExists(join(repository, ".git", "HEAD")))?.trim();
-  if (head !== `ref: refs/heads/${branch}`) throw new DocNexusError("git_branch_mismatch", `Return the shared repository to ${branch} before using DocNexus.`);
+  if (head !== `ref: refs/heads/${branch}`) throw new DocNexusError("git_branch_mismatch", `Return the knowledge repository to ${branch} before using DocNexus.`);
+  return branch;
+}
+
+export async function pinRegisteredRepository(repository: string): Promise<string> {
+  await assertNoSymbolicLinks(repository, registeredBranchPin);
+  if (await readIfExists(join(repository, registeredBranchPin)) !== undefined) return registeredRepositoryBranch(repository);
+  const branch = (await runWorkspaceGit(repository, ["symbolic-ref", "--short", "HEAD"])).trim();
+  await atomicWrite(join(repository, registeredBranchPin), `${branch}\n`);
   return branch;
 }
 

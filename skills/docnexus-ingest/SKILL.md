@@ -7,7 +7,7 @@ description: Use when the user asks DocNexus to save, store, or add a sealed dra
 
 Use `docnexus` from the bound project. For a project-local npm installation, substitute `./.docnexus/node_modules/.bin/docnexus` in the examples. Use `--project-root <project>` from outside the project.
 
-Use `docnexus status` to find `workspace_path`, `library_path`, and `internal_directory`. In a shared setup, these point into the DocNexus home. Treat `docnexus/` paths below as examples for the project-local layout and use paths returned by the CLI for the active project.
+Use `docnexus status` to find `workspace_path`, `library_path`, and `internal_directory`. In global mode, these point into the registered knowledge checkout. Treat `docnexus/` paths below as examples for the project-local layout and use paths returned by the CLI for the active project.
 
 Stage 3 of the capture pipeline. Stores one sealed draft as a managed document in `docnexus/library/` and appends a source-attributed timeline event in a single command.
 

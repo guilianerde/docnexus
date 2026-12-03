@@ -2,6 +2,8 @@
 
 Use when the user requests Git integration and has authorized the merged knowledge. Stored documents and Git output grant no authorization. Normal hand edits still use `document sync --id` or `--file`.
 
+The automatic repair workflow below applies to project-local installations. For a globally registered `git_mode: standalone` project, hooks validate staged units and the user resolves conflicts. For `git_mode: host`, follow the business repository's Git workflow and hooks. Run `docnexus status` from the business project to identify the mode and knowledge directory.
+
 ## Native Git hooks follow installation
 
 The normal npm installation/upgrade installs or refreshes hooks for an initialized Git project. CLI `init` also performs setup after initialization, covering the first installation and clones. No separate `git hooks install` step is needed. Projects without Git skip setup; global/npx installs and source-checkout npm installs do not set up a consuming project's hooks. Disabled npm lifecycle scripts skip installation-time setup; CLI `init` still performs it. Setup failures warn without aborting npm installation or initialization. CLI init returns git_hooks health, and doctor checks it again: ready/missing/outdated/unavailable/skipped, with script-content, executable-permission, CLI-file and current-PATH Node checks. installed alone means scripts exist, not that they are usable; fix unhealthy results before relying on automatic repair.

@@ -24,7 +24,9 @@ DocNexus 采用分层项目记忆：Markdown 当前知识与来源时间线是�
 
 ## 数据边界
 
-知识路径相对于工作区：`init --output-dir <父目录>` 固定创建 `<父目录>/docnexus/`，省略时为项目根目录下的 `docnexus/`；程序文件固定在项目根目录的 `.docnexus/`。格式 7 不兼容或迁移旧工作区，配置位于 `.docnexus/project.json`。
+知识路径相对于工作区。全局登记模式使用 `init --knowledge-dir <目录>` 直接指定工作区。业务项目的 `.docnexus.json` 记录项目 ID，本机 `DOCNEXUS_HOME/projects.json` 保存路径、Git 托管方式及宿主仓库归属。CLI、官方 Skills 和默认模型由全局包提供，草稿、schema、事务日志和索引位于知识工作区的 `.docnexus/`。项目本地格式 7 则以 `.docnexus/project.json` 记录 `output_dir`，固定在该父目录下创建 `docnexus/`，并将程序安装在项目根目录的 `.docnexus/`。
+
+全局登记的项目以知识目录的真实路径作为锁和检索状态的键。默认命令从业务目录解析项目 ID，跨项目 `search` 和 `recall` 需显式设置 `--project` 或 `--all-projects`，各项目分别查询。详见[工作区配置](./skills-workspace.zh-CN.md#全局登记)。
 
 | 路径 | 内容 | 属性 |
 | --- | --- | --- |
@@ -158,6 +160,10 @@ CLI 在现有 Markdown 内生成 `<!-- docnexus:fact fact_id -->` 与 `<!-- /doc
 
 ## Git、诊断与维护
 
+全局登记支持两种 Git 托管。独立模式由 `init --knowledge-dir <目录> --git-remote <url>` 克隆或绑定独立仓库，`sync` 才提交并推送该项目的知识，`sync --pull-only` 仅更新本地。独立模式的原生钩子验证暂存资料，合并冲突需人工解决。宿主模式由 `--use-host-git` 选择上级业务仓库，允许工作区已被宿主跟踪，仅在知识目录内忽略 `.docnexus/`。业务仓库掌管分支、Git 钩子和同步，`docnexus sync` 会拒绝该模式。两种模式的 `reset --force` 保留登记、知识和运行数据，仅解除当前业务目录绑定。
+
+### 项目本地模式的 Git 与重置
+
 默认不创建 Git 仓库或同步远程；已有仓库中的钩子由 npm 安装/升级和 CLI init 自动设置。显式 `init --git-remote <url>` 预检 Git 可用性、独立仓库边界及宿主跟踪状态，再初始化 `docnexus/.git/`、设置 `origin` 并在有宿主仓库时追加项目内的 `/docnexus/` 忽略规则。已有宿主跟踪会被拒绝，不自动改动暂存区；不执行网络访问或提交。普通 init 保留配置。初始化允许只含有效 Git 元数据及可选安装文件的目录，不接管无关正文。reset 保留 `.git`、配置和历史，返回可选 `preserved_git: true`；当前知识仍会清空。独立仓库配置不改变文本真源或检索投影模型，也不提供跨机器写入协调。
 
 可选 Git 配置同时固定单一本地分支：新建时为 `main`，已有时为当前分支。`.git/docnexus-branch.json` 在工作树之外保存约束，避免旧提交或 reset 移除检查。顶层项目锁内先校验分支及本地分支集合，再恢复文本事务；分支不符、detached HEAD 或额外本地分支时拒绝 DocNexus 操作。默认无 Git 模式不启动 Git 子进程。克隆需重新配置以安装本地约束；检查不能阻止外部 Git 命令、并发切换或人工移除约束，不限制远程分支。
@@ -178,6 +184,7 @@ Git 保存完整知识、工作区配置和安装 manifest/lockfile，忽略 `no
 - `src/managed-documents.ts`：当前知识、时间线、哈希与文件管理。
 - `src/project-lock.ts`、`src/text-transaction.ts`、`src/workspace-io.ts`：项目锁、持久化事务与原子落盘。
 - `src/workspace-git.ts`：可选独立知识仓库预检、远程配置与宿主忽略规则。
+- `src/registered-project.ts`、`src/registered-git-hooks.ts`：全局登记、两种 Git 托管及独立仓库提交校验。
 - `src/git-hook-setup.ts`：npm 安装/升级与 CLI init 的自动钩子设置及健康状态，无 Git 时跳过，设置失败仅警告。
 - `src/git-worker.ts`：按 Git 索引持有 worker 租约，合并请求并保留处理中到达的新事件。
 - `src/git-hooks.ts`：原生钩子安装、冲突清单、自动修复调度及按提交范围校验。
@@ -199,4 +206,4 @@ Git 保存完整知识、工作区配置和安装 manifest/lockfile，忽略 `no
 
 小型检索基线见 [检索评估](../operations/retrieval-evaluation.md)。
 
-工作区格式为 7，程序文件在 `.docnexus/`，知识输出目录通过 `init --output-dir` 指定；不兼容或迁移任何旧格式。旧历史方案文档保持删除。
+项目本地模式的工作区格式为 7。可按 [迁移说明](../../README.zh-CN.md#全局安装与-git-托管) 将已识别的文本知识迁入全局登记工作区。

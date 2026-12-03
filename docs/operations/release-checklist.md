@@ -99,6 +99,10 @@ Only the publish job receives `id-token: write`. Release builds disable npm depe
 
 The new runtime keeps the same tokenizer output; q8 vectors differ slightly (cosine about 0.996 on probe texts), so the embedding signature changes and the next `recall` or `index sync` re-embeds existing projections without touching text. The development retrieval-quality set matched the 3.8.1 run on keyword and hybrid metrics with zero citation, fact, budget or network violations; one vector top-1 changed on 21 questions, which is not evidence of a quality change.
 
+## Global registration
+
+- [ ] The packaged CLI registers standalone knowledge repositories and business Git workspaces. Check both modes' state isolation and Git tracking in the tarball smoke test.
+
 ## Workspace-local installation
 
 - [ ] Default init works without Git. Optional `init --git-remote` configures only the knowledge origin, excludes it from an existing host repository and refuses host-tracked files without changing its index.

@@ -13,7 +13,7 @@ DocNexus helps coding agents retain project decisions, conventions and explanati
 
 ## Implemented scope
 
-Git remains optional. `init --git-remote <url>` configures a separate knowledge repository, refuses host-tracked knowledge, and pins one local branch with a guard before DocNexus operations. Reset preserves Git configuration and history. Users manage remote commits/synchronization and server-side branch rules; this does not provide real-time editing or multi-machine write coordination. Calls from outer directories use an explicit `--project-root`; users configure agent routing instructions.
+A global installation uses `init --knowledge-dir` to register each knowledge directory. Choose `--git-remote` for a standalone knowledge repository with explicit `docnexus sync`, or `--use-host-git` to track knowledge and synchronize it through the business repository. Retrieval defaults to the current project. Cross-project retrieval requires an explicit selection of locally registered projects. Project-local installations still support optional Git. Server-side branch rules stay under team control, and write coordination applies to the local machine. See [Git ownership modes](../../README.md#global-installation-and-git-ownership).
 
 Project workspaces, six skills, sealed drafts, document storage and deletion, keyword/name lookup, keyword/vector hybrid recall and one-hop graph context, full document and timeline reads, document/concept directories, skill links and version refresh, content hashes, path boundaries and read-only diagnostics.
 

@@ -9,7 +9,7 @@ import { requireInitializedProject } from "./project.js";
 import { inspectSkills, type SkillsState } from "./skills.js";
 import { inspectProjectGitHooks } from "./git-hook-setup.js";
 import type { GitHooksHealth } from "./git-hooks.js";
-import { manageSharedGitHooks } from "./shared-git-hooks.js";
+import { manageRegisteredGitHooks } from "./registered-git-hooks.js";
 
 interface Check {
   ok: boolean;
@@ -57,7 +57,7 @@ export async function runDoctor(projectRoot: string, host?: string): Promise<Doc
     recommendations.push(`Run "docnexus init" in ${root}.`);
   }
   if (project.ok) {
-    gitHooks = sharedProjectId(root) ? await manageSharedGitHooks("status").catch(error => ({
+    gitHooks = sharedProjectId(root) ? await manageRegisteredGitHooks(root, "status").catch(error => ({
       ok: false, status: "unavailable", installed: false, message: String(error)
     })) : await inspectProjectGitHooks(root);
     if (!gitHooks.ok) recommendations.push(gitHooks.message ?? "Restore Git hooks with the normal npm installation and docnexus init.");

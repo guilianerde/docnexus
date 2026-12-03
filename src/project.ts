@@ -9,7 +9,7 @@ import { atomicWrite, ensureIgnoredEntries, readIfExists } from "./workspace-io.
 import { assertNoSymbolicLinks, ensureManagedWorkspace } from "./managed-documents.js";
 import { type LinkSkillsOutput, linkSkills, type SkillsTarget, syncSkills } from "./skills.js";
 import { assertWorkspaceRepository, configureWorkspaceGit, prepareWorkspaceGit } from "./workspace-git.js";
-import { requireSharedProject } from "./shared-project.js";
+import { requireSharedProject } from "./registered-project.js";
 
 export { projectMarkerPath, PROJECT_FORMAT_VERSION };
 

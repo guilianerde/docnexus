@@ -1,7 +1,7 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { readFile, realpath } from "node:fs/promises";
 import { DocNexusError } from "./errors.js";
-import { draftsPath, sharedHome } from "./layout.js";
+import { draftsPath } from "./layout.js";
 
 export function parseOptions(args: string[]): Record<string, string> {
   const options: Record<string, string> = {};
@@ -66,7 +66,7 @@ export async function projectContainedPath(projectRoot: string, path: string, sh
     throw error;
   });
   if (sharedRoot && contains(draftsPath(sharedRoot), target)) return target;
-  if (!contains(root, target) || (sharedRoot && contains(sharedHome(), target))) {
+  if (!contains(root, target) || (sharedRoot && contains(sharedRoot, target))) {
     throw new DocNexusError("invalid_params", `input path must be inside the project: ${path}`);
   }
   return target;

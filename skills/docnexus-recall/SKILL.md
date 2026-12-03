@@ -7,7 +7,7 @@ description: Use proactively, without waiting to be asked, when a project task t
 
 Use `docnexus` from the bound project. For a project-local npm installation, substitute `./.docnexus/node_modules/.bin/docnexus` in the examples. Use `--project-root <project>` from outside the project.
 
-Use `docnexus status` to find `workspace_path`, `library_path`, and `internal_directory`. In a shared setup, these point into the DocNexus home. Treat `docnexus/` paths below as examples for the project-local layout and use paths returned by the CLI for the active project.
+Use `docnexus status` to find `workspace_path`, `library_path`, and `internal_directory`. In global mode, these point into the registered knowledge checkout. Treat `docnexus/` paths below as examples for the project-local layout and use paths returned by the CLI for the active project.
 
 Always use the active project for automatic recall. When the user explicitly names a wider scope, use `docnexus --project <a,b> recall "<question>"` or `docnexus --all-projects recall "<question>"` as requested. Keep project IDs with the results. Use `docnexus --project <id> document get --id <document_id>` to read a full hit within that requested scope.
 

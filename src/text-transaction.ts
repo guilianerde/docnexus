@@ -1,6 +1,6 @@
 import { mkdir, realpath, rm, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { sharedHome, sharedProjectId, workspaceDirectory } from "./layout.js";
+import { workspacePrefix } from "./layout.js";
 import { withProjectLock } from "./project-lock.js";
 import { DocNexusError, parseJsonArtifact } from "./errors.js";
 import { assertNoSymbolicLinks, atomicWrite, ensureIgnoredEntries, readIfExists, syncDirectory } from "./workspace-io.js";
@@ -21,7 +21,7 @@ async function safePath(root: string, path: unknown, directory = false): Promise
   if (typeof path !== "string") throw new DocNexusError("text_integrity_error", "invalid text transaction path");
   const absolute = resolve(root, path);
   const normalized = relative(root, absolute).split(sep).join("/");
-  const prefix = `${workspaceDirectory(root)}/`;
+  const prefix = workspacePrefix(root);
   const knowledge = normalized.startsWith(prefix) ? normalized.slice(prefix.length) : "";
   const allowed = directory
     ? /^records\/doc_[a-f0-9]{16}$/.test(knowledge)
@@ -51,7 +51,6 @@ async function applyJournal(root: string, journal: Journal | null): Promise<void
   }
   for (const path of [...journal.remove_directories, ...journal.rollback_directories]) await safePath(root, path, true);
   const directories = new Set<string>();
-  const boundary = sharedProjectId(root) ? sharedHome() : root;
   for (const entry of journal.entries) {
     const target = await safePath(root, entry.path);
     const content = journal.phase === "apply" ? entry.after : entry.before;
@@ -60,7 +59,7 @@ async function applyJournal(root: string, journal: Journal | null): Promise<void
     } else await atomicWrite(target, content);
     // Persist newly created parent entries as well as each file's contents.
     let parent = dirname(target);
-    while (parent !== boundary && parent.startsWith(`${boundary}${sep}`)) {
+    while (parent !== root && parent.startsWith(`${root}${sep}`)) {
       directories.add(parent);
       parent = dirname(parent);
     }

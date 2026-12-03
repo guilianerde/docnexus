@@ -12,32 +12,51 @@ DocNexus gives Codex, Claude and other coding agents project memory they can reu
 - **Review changes before they become project memory.** Inspect the sealed draft before authorizing ingestion. Version checks reject stale updates when the underlying document changes during review.
 - **Browse project memory in a local viewer.** Run `docnexus view` to see what is saved by category, search across pages and jump between sections from the document outline.
 
-See the [changelog](./CHANGELOG.md#0290--2026-11-19) for the 0.29.0 viewer updates.
+See the [1.0.0 changelog](./CHANGELOG.md#100--2026-12-03) for global registration and Git ownership modes.
 
 ## Installation cleanup
 
 npm `postinstall` deletes recognized legacy `docnexus/` directories (format 1–6) and legacy data under `.docnexus/`, including knowledge, sources and Git history. It preserves npm manifests, the lockfile and `node_modules/`; unrecognized directories, external symlink targets, global/npx installs and source checkouts are untouched. There is no confirmation, migration or backup. `--ignore-scripts` skips cleanup, but initialization still refuses legacy workspaces.
 
-## Global installation and shared knowledge
+## Global installation and Git ownership
 
-Requires Node.js 22.13.0+, npm, Git and access to a knowledge repository. Set up the shared checkout once, then initialize each business project:
+Requires Node.js 22.13.0+, npm and Git. Install once and choose a Git mode in each business project.
+
+Global registration is available from DocNexus 1.0.0.
+
+### Standalone knowledge repository
 
 ```bash
 npm install -g @rowansenne/docnexus
-docnexus setup --git-remote <knowledge-repository-url>
-cd <business-project>
-docnexus init --name payments --agent codex
+docnexus init --name payments --knowledge-dir ../knowledge/payments \
+  --git-remote git@example.com:team/payments-knowledge.git --agent codex
 docnexus status
 docnexus sync
 ```
 
-- The default home is `~/.docnexus`. Set an absolute `DOCNEXUS_HOME` to use a different directory. The single Git checkout stores knowledge under `repo/<project-name>/`, and drafts, indexes and recovery state live under `state/<project-name>/.docnexus/`.
-- `init` derives the name from the directory by default and links the global package's skills for Codex and Claude Code. Use `--agent none` to skip agent integration. Commit `.docnexus.json` in the business repository and regenerate the local skill links with `init`. CLI commands find this binding from subdirectories. Attach existing knowledge with `docnexus init --name payments --bind`. If the business project's binding is already committed, run `init` after `setup` on the new machine.
-- `docnexus sync` explicitly fetches and fast-forwards the shared branch, validates and commits changes under the current project's directory, and pushes the shared branch. Your Git commit identity must be configured. Review divergence or overlapping uncommitted changes in the shared checkout before retrying. Shared Git hooks validate staged document units on native Git commits. Resolve conflicts manually. Git permissions apply to the entire knowledge repository. From any directory, `docnexus sync --pull-only` fetches and fast-forwards without committing or pushing.
-- Automatic retrieval uses the current project. When the user explicitly requests a wider scope, use `docnexus --project payments,billing search "refund"` or `docnexus --all-projects recall "refund"`. Results are grouped by project, with `--limit` applied per project. Open a full hit with `docnexus --project billing document get --id <id>`.
-- In shared mode, `reset --force` detaches the business folder and removes its agent integration. The shared knowledge, Git history and local project state remain available.
+- `--knowledge-dir` accepts an absolute path or a path relative to the business project. That directory is the Git checkout. `init` clones the remote or verifies the origin of an existing standalone clone. Prefer a location outside the business repository. Inside it, `init` refuses tracked paths and adds the new checkout to the outer repository's ignore rules.
+- Run `docnexus sync` from the business project to fetch, validate, commit and push that project's knowledge repository. Use `docnexus sync --pull-only` to update the local checkout. Resolve divergence and overlapping edits in that knowledge repository before retrying.
 
-Existing project-local workspaces are compatible. To migrate, back up the old knowledge and drafts. Initialize the shared project from a temporary business folder and copy the old workspace's `library/`, `records/`, `impacts/` and `categories.md` into the shared workspace reported by `status`. Run `docnexus index sync`, `docnexus doctor` and `docnexus sync`. After checking the result, move the old `.docnexus/project.json` marker and old DocNexus skill links to your backup and run `init --name <project-name> --bind` from the original folder. Keep the old workspace for its history.
+### Track knowledge with the business repository
+
+```bash
+docnexus init --name payments --knowledge-dir docs/knowledge \
+  --use-host-git --agent codex
+docnexus status
+```
+
+Choose a knowledge directory inside the business project's enclosing Git repository. Track the knowledge with business code using normal `git add`, `git commit`, `git pull` and `git push`. DocNexus adds the `.docnexus/` ignore rule inside the knowledge directory. The team manages business Git hooks. For a monorepo subproject, use `docnexus --project-root <subproject> init ...` to make the business binding explicit. Choose either `--use-host-git` or `--git-remote` when first registering the project.
+
+To migrate from a project-local installation, back up and move its `.docnexus/project.json` and previous DocNexus skill links. You can pass the existing knowledge directory to `--knowledge-dir` if the business Git repository tracks it and the directory has neither its own `.git` nor tracked local state. Confirm `git_mode: host` with `docnexus status`. Existing global registrations keep their original Git mode.
+
+### Registration and retrieval
+
+- `~/.docnexus/projects.json` records project IDs, local knowledge directories and Git modes. Set an absolute `DOCNEXUS_HOME` to change its location. Drafts, indexes and recovery state live in each knowledge directory's Git-ignored `.docnexus/`.
+- Commit `.docnexus.json` in the business repository to share the project ID. On a new machine, register the project with the chosen Git mode. On the same machine, `docnexus init --name payments --bind` attaches an existing registration. By default, `init` links the global Codex and Claude Code skills. Use `--agent none` to skip agent integration.
+- Automatic retrieval uses the current project. When explicitly requested, use `docnexus --project payments,billing search "refund"` or `docnexus --all-projects recall "refund"` across locally registered projects. Results are grouped by project, with `--limit` applied per project. Open a full hit with `docnexus --project billing document get --id <id>`.
+- In global mode, `reset --force` detaches the business folder and its agent integration. The registration, knowledge, Git history and local state remain available.
+
+Existing project-local workspaces are compatible. To migrate, back up the old knowledge and drafts. Register a dedicated knowledge repository for the same ID from a temporary business folder. Copy `library/`, `records/`, `impacts/` and `categories.md` from the old workspace, including from the former shared checkout's `repo/<project-name>/` if applicable. Run `docnexus index sync`, `docnexus doctor` and `docnexus sync`. After checking the result, back up and move the old `.docnexus/project.json` and project-local skill links, if present. Run `init --name <project-name> --bind` from the original folder. Keep the old workspaces for their Git history.
 
 ## Project-local installation
 
@@ -53,6 +72,8 @@ npm install --prefix ./.docnexus --save-exact @rowansenne/docnexus
 `init --output-dir <parent>` creates `<parent>/docnexus/`; omit it to use `docnexus/`. The setting is stored in `.docnexus/project.json` and cannot change without an explicit reset. Program files, skills, schema, drafts and retrieval indexes stay in `.docnexus/`. Run commands from the project root or pass `--project-root <path>`; `status` prints the configured paths. Update with `...@latest` and restore dependencies with `npm ci --prefix ./.docnexus`.
 
 Try asking your agent to “Save our decision to rotate refresh tokens and show me the draft before writing it,” then in a later session ask “When do we rotate refresh tokens? Cite the saved decision.” The quick-start configuration puts the category map at `docs/knowledge/docnexus/CONCEPTS.md`.
+
+The examples below use the project-local binary. Global installations can use `docnexus` from the bound business project and get its knowledge paths from `docnexus status`.
 
 ## Workspace
 
@@ -132,7 +153,7 @@ Refined documents are limited to **4000 Unicode characters** of rendered Markdow
 
 Capture: `draft new` → write three artifacts → `draft seal` → `draft preview --id <id>` → user review → `document add --draft <id>`. Preview returns sealed Markdown, `document_hash` and `sealed_version`; changed facts, targets or artifacts require merging/resealing and a new preview. Replacing an existing path needs explicit authorization and `--replace`.
 
-Pass a library-relative path such as `dev/a.md` to `draft seal --file`. Seal and preview return `file_path` plus the final project-relative `library_path` for review; do not pass `library_path` back to `--file`. Seal rejects the configured library prefix and provides a corrected retry command preserving version and category arguments. Existing records with duplicated prefixes remain readable.
+Pass a library-relative path such as `dev/a.md` to `draft seal --file`. Seal and preview return `file_path` for CLI input and `library_path` for reviewing the destination. Global registration returns an absolute `library_path`; project-local installations return a project-relative path. For project-local paths with a duplicated library prefix, seal provides a corrected retry command preserving version and category arguments.
 
 Updates pass `--base-version <record_version>` from the read used to compose the draft; conflicts require rereading and merging before resealing. Sealing pins the target version, and ingestion rejects newer prose, source or category changes. See [knowledge maintenance evaluation](docs/operations/knowledge-evaluation.zh-CN.md) for regression replays.
 
@@ -150,7 +171,9 @@ A caller can supply an explicit category and skip model classification:
 
 `init --agent` links skills into `.agents/skills/` or `.claude/skills/` and adds a marked block to `AGENTS.md` or `CLAUDE.md`; re-run it to refresh an older block.
 
-## Git and hand edits
+## Project-local Git and hand edits
+
+This section covers Git setup and automatic merge repair for project-local installations. See [global Git ownership](#global-installation-and-git-ownership) for registered repositories.
 
 DocNexus creates no Git repository by default. Opt into a separate knowledge repository with:
 
@@ -169,7 +192,7 @@ Commit the knowledge output plus `.docnexus/project.json` and npm manifests. Dra
 
 ## Database engines
 
-PGLite is the zero-configuration default, created at `.docnexus/store/brain.pglite` on first index sync or semantic recall. For an existing Postgres server with pgvector, set `DOCNEXUS_DATABASE_URL` and run `index sync`; credentials stay out of project files. Both engines share schema and SQL, and text remains canonical. Projections rebuild from text, and moved or cloned projects get separate schemas. `reset --force` drops the remote schema before deleting local state.
+PGLite is the zero-configuration default. The first index sync or semantic recall creates `store/brain.pglite` under the `internal_directory` reported by `status`. For an existing Postgres server with pgvector, set `DOCNEXUS_DATABASE_URL` and run `index sync`. Both engines share schema and SQL, and projections rebuild from text. Moving or cloning a workspace gives it a separate schema. Project-local `reset --force` drops its remote schema before deleting local state. Global reset keeps that schema and detaches the business directory.
 
 ## Local usage observation
 

@@ -91,14 +91,21 @@ try {
   const sharedEnvironment = { ...cliEnvironment, DOCNEXUS_HOME: sharedHome };
   await mkdir(sharedProject);
   await run("git", ["init", "--bare", "--initial-branch=main", sharedRemote], { cwd: smokeRoot, env: sharedEnvironment });
-  const setup = await runJson(cliPath, ["setup", "--git-remote", sharedRemote], smokeRoot, sharedEnvironment);
-  const shared = await runJson(cliPath, ["init", "--agent", "codex"], sharedProject, sharedEnvironment);
-  assert(setup.created && setup.git_hooks.ok && shared.project_id === "shared-project", "shared initialization failed");
+  const knowledge = join(smokeRoot, "separate-knowledge");
+  const shared = await runJson(cliPath, ["init", "--knowledge-dir", knowledge, "--git-remote", sharedRemote, "--agent", "codex"], sharedProject, sharedEnvironment);
+  assert(shared.workspace === knowledge && shared.git_hooks.ok && shared.project_id === "shared-project", "registered initialization failed");
   assert(!await stat(join(sharedProject, ".docnexus")).then(() => true).catch(() => false), "shared initialization created project-local runtime state");
   const sharedSkill = await realpath(join(sharedProject, ".agents", "skills", "docnexus"));
   assert(sharedSkill === join(installedPackagePath, "skills", "docnexus"), "shared skill did not link to the installed package");
   const sharedResults = await runJson(cliPath, ["--all-projects", "search", "shared smoke"], smokeRoot, sharedEnvironment);
   assert(sharedResults.projects.length === 1 && sharedResults.projects[0].project_id === shared.project_id, "explicit search did not discover the shared project");
+  const hostProject = join(smokeRoot, "host-project");
+  await run("git", ["init", "--initial-branch=main", hostProject], { cwd: smokeRoot, env: sharedEnvironment });
+  const hosted = await runJson(cliPath, ["init", "--knowledge-dir", "docs/knowledge", "--use-host-git", "--agent", "none"], hostProject, sharedEnvironment);
+  assert(hosted.git_mode === "host" && hosted.git_hooks.skipped, "host Git registration did not preserve control of Git hooks");
+  await run("git", ["add", "--", "docs/knowledge"], { cwd: hostProject, env: sharedEnvironment });
+  const hostedFiles = await run("git", ["ls-files", "--", "docs/knowledge"], { cwd: hostProject, env: sharedEnvironment });
+  assert(hostedFiles.stdout.includes("docs/knowledge/CONCEPTS.md") && !hostedFiles.stdout.includes("docs/knowledge/.docnexus/"), "host Git did not track knowledge separately from local state");
 
   const initialized = await runJson(cliPath, ["init", "--agent", "codex"], projectDirectory, cliEnvironment);
   assert(initialized.initialized === true, "init did not report an initialized project");
