@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -11,7 +11,7 @@ import { recall } from "../src/recall.js";
 
 const roots: string[] = [];
 const previousExitCode = process.exitCode;
-afterEach(async () => { process.exitCode = previousExitCode; await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
+afterEach(async () => { process.exitCode = previousExitCode; vi.unstubAllEnvs(); await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
 async function root() { const path = await mkdtemp(join(tmpdir(), "docnexus-protocol-")); roots.push(path); return path; }
 
 it("prints one machine-readable error on stdout and preserves nonzero exit status", async () => {
@@ -50,6 +50,42 @@ it("reports damaged text as review work, without suggesting an index repair firs
   const output = await runDoctor(path);
   expect(output.issues).toContainEqual(expect.objectContaining({ code: "text_integrity_error", next_action: expect.objectContaining({ kind: "review" }) }));
   expect(output.issues.some(issue => issue.code === "index_outdated")).toBe(false);
+});
+
+it("distinguishes a missing graph index from an unavailable database", async () => {
+  const path = await root(); await initializeProject(path);
+  await expect(runCli(["graph", "audit"], path)).rejects.toMatchObject({ code: "index_outdated" });
+  vi.stubEnv("DOCNEXUS_DATABASE_URL", "invalid-db-config");
+  await expect(runCli(["graph", "audit"], path)).rejects.toMatchObject({
+    code: "index_unavailable", message: expect.stringContaining("DOCNEXUS_DATABASE_URL")
+  });
+});
+
+it("reports malformed project markers as an unsupported format", async () => {
+  const path = await root(); await initializeProject(path);
+  for (const content of ["{", "null"]) {
+    await writeFile(join(path, ".docnexus/project.json"), content);
+    await expect(runCli(["status"], path)).rejects.toMatchObject({ code: "unsupported_format" });
+    await expect(runCli(["reset", "--force"], path)).rejects.toMatchObject({ code: "unsupported_format" });
+  }
+});
+
+it("rejects damaged transaction journals before replaying any entry", async () => {
+  const path = await root(); await initializeProject(path);
+  const file = "docnexus/library/notes.md";
+  const journal = join(path, ".docnexus/.runtime/transaction.json");
+  await mkdir(join(path, ".docnexus/.runtime"), { recursive: true });
+  await writeFile(join(path, file), "original");
+  const entry = { path: file, before: "original", after: "changed" };
+  const intent = { version: 1, phase: "apply", entries: [entry], remove_directories: [], rollback_directories: [] };
+  for (const content of ["{", "null", JSON.stringify({ ...intent, entries: [entry, null] }),
+    JSON.stringify({ ...intent, entries: [entry, { ...entry, path: null }] }),
+    JSON.stringify({ ...intent, remove_directories: [null] })]) {
+    await writeFile(journal, content);
+    await expect(runCli(["status"], path)).rejects.toMatchObject({ code: "text_integrity_error" });
+    expect(await readFile(join(path, file), "utf8")).toBe("original");
+    expect(await readFile(journal, "utf8")).toBe(content);
+  }
 });
 
 it("marks model failures explicitly and retains their message", async () => {

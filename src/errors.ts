@@ -60,6 +60,15 @@ export function asDocNexusError(error: unknown, fallback: ErrorCode = "internal_
   return error instanceof DocNexusError ? error : new DocNexusError(fallback, error instanceof Error ? error.message : String(error), undefined, { cause: error });
 }
 
+/** Parse an untrusted text artifact, mapping a JSON syntax failure to a stable, caller-chosen code. */
+export function parseJsonArtifact<T>(text: string, code: ErrorCode, description: string): T {
+  try {
+    return JSON.parse(text) as T;
+  } catch (error) {
+    throw new DocNexusError(code, `${description} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`, undefined, { cause: error });
+  }
+}
+
 export function errorEnvelope(error: unknown, projectRoot: string) {
   const failure = asDocNexusError(error);
   const definition = errorDefinitions[failure.code];

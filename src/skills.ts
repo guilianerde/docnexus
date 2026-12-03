@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { cp, lstat, mkdir, readFile, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { installAgentContext } from "./agent-context.js";
+import { DocNexusError } from "./errors.js";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { skillsPath, INTERNAL_DIRNAME } from "./layout.js";
@@ -66,7 +67,7 @@ export function parseSkillsTargets(value: string | undefined): SkillsTarget[] {
   if (value === "codex" || value === "claude") {
     return [value];
   }
-  throw new Error("target must be claude, codex, or all");
+  throw new DocNexusError("invalid_params", "target must be claude, codex, or all");
 }
 
 /** Version of the installed DocNexus package; skills synced from it carry the same stamp. */
@@ -126,12 +127,12 @@ export async function linkSkills(projectRoot: string, target: SkillsTarget): Pro
   for (const skill of SKILL_NAMES) {
     const source = join(skillsPath(projectRoot), skill);
     if (!(await stat(source).then((info) => info.isDirectory()).catch(() => false))) {
-      throw new Error(`skill ${skill} is missing from ${INTERNAL_DIRNAME}/skills; run "docnexus skills sync"`);
+      throw new DocNexusError("skills_outdated", `skill ${skill} is missing from ${INTERNAL_DIRNAME}/skills; run "docnexus skills sync"`);
     }
     const linkPath = join(directory, skill);
     const existing = await lstat(linkPath).catch(() => undefined);
     if (existing && !existing.isSymbolicLink()) {
-      throw new Error(`${linkPath} exists and is not a DocNexus skill link; remove it and retry`);
+      throw new DocNexusError("invalid_params", `${linkPath} exists and is not a DocNexus skill link; remove it and retry`);
     }
     if (existing) {
       await rm(linkPath, { force: true });

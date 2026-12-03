@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { DocNexusError } from "./errors.js";
+import { DocNexusError, parseJsonArtifact } from "./errors.js";
 
 export const PROJECT_FORMAT_VERSION = 7;
 export const INTERNAL_DIRNAME = ".docnexus";
@@ -39,8 +39,8 @@ export function workspaceDirectory(projectRoot: string): string {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return WORKSPACE_DIRNAME;
     throw error;
   }
-  const marker = JSON.parse(text) as { format_version: number; output_dir: string };
-  if (marker.format_version !== PROJECT_FORMAT_VERSION || typeof marker.output_dir !== "string") {
+  const marker = parseJsonArtifact<{ format_version: number; output_dir: string } | null>(text, "unsupported_format", "project marker " + projectMarkerPath(projectRoot));
+  if (marker?.format_version !== PROJECT_FORMAT_VERSION || typeof marker.output_dir !== "string") {
     throw new DocNexusError("unsupported_format", `unsupported DocNexus project format at ${projectMarkerPath(projectRoot)}; use a fresh project`);
   }
   return join(normalizeOutputDirectory(projectRoot, marker.output_dir), WORKSPACE_DIRNAME).split(sep).join("/");

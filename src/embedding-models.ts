@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_EMBEDDING_MODEL } from "./embedding-config.js";
 import { projectModelsPath } from "./layout.js";
+import { DocNexusError } from "./errors.js";
 
 export { DEFAULT_EMBEDDING_MODEL };
 
@@ -55,7 +56,7 @@ export async function installEmbeddingModel(
   const destination = modelPath(projectEmbeddingModelsPath(projectRoot), model);
   const existed = existsSync(destination);
   if (existed && !input.replace) {
-    throw new Error("embedding model already installed; embeddings install requires --replace");
+    throw new DocNexusError("invalid_params", "embedding model already installed; embeddings install requires --replace");
   }
 
   if (existed) {
@@ -74,7 +75,7 @@ function modelPath(modelsRoot: string, model: string): string {
 async function assertCompleteModelDirectory(path: string): Promise<void> {
   const info = await stat(path).catch(() => undefined);
   if (!info?.isDirectory()) {
-    throw new Error("embedding model source must be a directory");
+    throw new DocNexusError("invalid_params", "embedding model source must be a directory");
   }
 
   const requiredFiles = ["config.json", "tokenizer.json", join("onnx", "model_quantized.onnx")];
@@ -85,7 +86,7 @@ async function assertCompleteModelDirectory(path: string): Promise<void> {
     })
   );
   if (missingRequiredFile.some(Boolean)) {
-    throw new Error(
+    throw new DocNexusError("invalid_params",
       "embedding model source is incomplete; expected config.json, tokenizer.json, and onnx/model_quantized.onnx"
     );
   }

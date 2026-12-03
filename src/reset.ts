@@ -1,4 +1,5 @@
 import { withProjectLock } from "./project-lock.js";
+import { DocNexusError } from "./errors.js";
 import { lstat, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { removeAgentContext } from "./agent-context.js";
@@ -19,19 +20,19 @@ export interface ResetOutput {
 export async function resetProjectData(projectRoot: string, options: { force: boolean }): Promise<ResetOutput> {
   return withProjectLock(projectRoot, async () => {
     if (!options.force) {
-      throw new Error("reset requires --force");
+      throw new DocNexusError("confirmation_required", "reset requires --force");
     }
     await assertNoSymbolicLinks(projectRoot, workspaceDirectory(projectRoot));
     const workspace = workspacePath(projectRoot);
     const info = await lstat(workspace).catch(() => undefined);
     if (!info) {
-      throw new Error(`no DocNexus workspace found at ${workspace}`);
+      throw new DocNexusError("project_not_initialized", `no DocNexus workspace found at ${workspace}`);
     }
     if (!info.isDirectory()) {
-      throw new Error(`${workspace} is not a directory; refusing to reset`);
+      throw new DocNexusError("unsupported_format", `${workspace} is not a directory; refusing to reset`);
     }
     if (!(await hasMarker(projectRoot))) {
-      throw new Error(`${workspace} has no DocNexus project marker; refusing to delete it`);
+      throw new DocNexusError("project_not_initialized", `${workspace} has no DocNexus project marker; refusing to delete it`);
     }
     if (process.env.DOCNEXUS_DATABASE_URL) {
       await withRetrievalDatabase(projectRoot, db => db.exec(`DROP SCHEMA IF EXISTS "${db.schema}" CASCADE`));

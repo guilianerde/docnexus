@@ -2,7 +2,7 @@ import { mkdir, realpath, rm, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { workspaceDirectory } from "./layout.js";
 import { withProjectLock } from "./project-lock.js";
-import { DocNexusError } from "./errors.js";
+import { DocNexusError, parseJsonArtifact } from "./errors.js";
 import { assertNoSymbolicLinks, atomicWrite, ensureIgnoredEntries, readIfExists, syncDirectory } from "./workspace-io.js";
 
 interface Journal {
@@ -17,7 +17,8 @@ interface Journal {
 
 const JOURNAL = ".docnexus/.runtime/transaction.json";
 
-async function safePath(root: string, path: string, directory = false): Promise<string> {
+async function safePath(root: string, path: unknown, directory = false): Promise<string> {
+  if (typeof path !== "string") throw new DocNexusError("text_integrity_error", "invalid text transaction path");
   const absolute = resolve(root, path);
   const normalized = relative(root, absolute).split(sep).join("/");
   const prefix = `${workspaceDirectory(root)}/`;
@@ -26,7 +27,7 @@ async function safePath(root: string, path: string, directory = false): Promise<
     ? /^records\/doc_[a-f0-9]{16}$/.test(knowledge)
     : /^(library\/.+\.md|records\/doc_[a-f0-9]{16}\/(source\.md|metadata\.json|timeline\.md|record\.json))$/.test(knowledge)
       || /^\.docnexus\/drafts\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\/manifest\.json$/.test(normalized);
-  if (isAbsolute(path) || normalized !== path || !allowed) throw new Error("invalid text transaction path");
+  if (isAbsolute(path) || normalized !== path || !allowed) throw new DocNexusError("text_integrity_error", "invalid text transaction path");
   await assertNoSymbolicLinks(root, path.split("/").join(sep));
   return absolute;
 }
@@ -36,16 +37,16 @@ async function journalPath(root: string): Promise<string> {
   return join(root, JOURNAL);
 }
 
-async function applyJournal(root: string, journal: Journal): Promise<void> {
-  if (journal.version !== 1 || !["apply", "rollback"].includes(journal.phase) || !Array.isArray(journal.entries)
+async function applyJournal(root: string, journal: Journal | null): Promise<void> {
+  if (journal?.version !== 1 || !["apply", "rollback"].includes(journal.phase) || !Array.isArray(journal.entries)
     || !Array.isArray(journal.remove_directories) || !Array.isArray(journal.rollback_directories)
     || (journal.git_merge !== undefined && journal.git_merge !== true)
     || (journal.remove_indexed_document !== undefined && !/^doc_[a-f0-9]{16}$/.test(journal.remove_indexed_document))) {
-    throw new Error("invalid text transaction journal; inspect .docnexus/.runtime/transaction.json");
+    throw new DocNexusError("text_integrity_error", "invalid text transaction journal; inspect .docnexus/.runtime/transaction.json");
   }
   // Validate the whole intent before touching any destination.
   for (const entry of journal.entries) {
-    if (![entry.before, entry.after].every((value) => value === null || typeof value === "string")) throw new Error("invalid text transaction contents");
+    if (!entry || ![entry.before, entry.after].every((value) => value === null || typeof value === "string")) throw new DocNexusError("text_integrity_error", "invalid text transaction contents");
     await safePath(root, entry.path);
   }
   for (const path of [...journal.remove_directories, ...journal.rollback_directories]) await safePath(root, path, true);
@@ -96,7 +97,7 @@ export async function recoverTextTransaction(root: string): Promise<void> {
   const path = await journalPath(root);
   const content = await readIfExists(path);
   if (content === undefined) return;
-  await applyJournal(root, JSON.parse(content) as Journal);
+  await applyJournal(root, parseJsonArtifact<Journal | null>(content, "text_integrity_error", "text transaction journal " + JOURNAL));
   await rm(path);
   await syncDirectory(dirname(path));
 }

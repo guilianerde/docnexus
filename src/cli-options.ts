@@ -55,7 +55,10 @@ export async function readProjectFile(projectRoot: string, path: string): Promis
 
 export async function projectContainedPath(projectRoot: string, path: string): Promise<string> {
   const root = await realpath(projectRoot);
-  const target = await realpath(isAbsolute(path) ? path : resolve(root, path));
+  const target = await realpath(isAbsolute(path) ? path : resolve(root, path)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") throw new DocNexusError("invalid_params", `input path does not exist inside the project: ${path}`);
+    throw error;
+  });
   const inside = relative(root, target);
   if (inside.startsWith(`..${sep}`) || inside === ".." || isAbsolute(inside)) {
     throw new DocNexusError("invalid_params", `input path must be inside the project: ${path}`);

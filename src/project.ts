@@ -1,4 +1,4 @@
-import { DocNexusError } from "./errors.js";
+import { DocNexusError, parseJsonArtifact } from "./errors.js";
 import { withProjectLock } from "./project-lock.js";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -56,8 +56,8 @@ async function readMarker(root: string): Promise<ProjectMarker | undefined> {
     }
     return undefined;
   }
-  const marker = JSON.parse(content) as Partial<ProjectMarker>;
-  if (marker.format_version !== PROJECT_FORMAT_VERSION || typeof marker.initialized_at !== "string" || typeof marker.output_dir !== "string") {
+  const marker = parseJsonArtifact<Partial<ProjectMarker> | null>(content, "unsupported_format", "project marker " + projectMarkerPath(root));
+  if (marker?.format_version !== PROJECT_FORMAT_VERSION || typeof marker.initialized_at !== "string" || typeof marker.output_dir !== "string") {
     throw new DocNexusError("unsupported_format", `unsupported DocNexus project format at ${projectMarkerPath(root)}; use a fresh project`);
   }
   normalizeOutputDirectory(root, marker.output_dir);

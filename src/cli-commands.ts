@@ -1,4 +1,4 @@
-import { DocNexusError, errorDefinitions, PROTOCOL_VERSION } from "./errors.js";
+import { DocNexusError, errorDefinitions, parseJsonArtifact, PROTOCOL_VERSION } from "./errors.js";
 import { buildConceptIndex, renderConceptListing, writeConceptIndex } from "./concepts.js";
 import type { runDoctor } from "./doctor.js";
 import { createDraft, discardDraft, listDrafts, previewDraft, sealDraft, type DraftStatus } from "./drafts.js";
@@ -177,7 +177,7 @@ const metadataValidate: CommandHandler = async ({ projectRoot, rest }) => {
   if (!options.file) {
     throw new DocNexusError("invalid_params", "metadata validate requires --file");
   }
-  return json(validateMetadata(JSON.parse(await readProjectFile(projectRoot, options.file))));
+  return json(validateMetadata(parseJsonArtifact(await readProjectFile(projectRoot, options.file), "invalid_params", "metadata file " + options.file)));
 };
 
 const documentAdd: CommandHandler = async ({ projectRoot, rest }) => {
@@ -211,7 +211,7 @@ const impact: CommandHandler = async ({ projectRoot, subcommand, rest }) => {
   const options = parseOptions(rest);
   if (subcommand === "list") return json(await listImpacts(projectRoot, options.status));
   if (subcommand === "save" && options.file) {
-    return json(await saveImpact(projectRoot, JSON.parse(await readProjectFile(projectRoot, options.file))));
+    return json(await saveImpact(projectRoot, parseJsonArtifact(await readProjectFile(projectRoot, options.file), "invalid_params", "impact file " + options.file)));
   }
   if (subcommand === "get" && options.id) return json(await getImpact(projectRoot, options.id));
   if (subcommand === "set" && options.id && options.document && options.status && options.reason && options.revision) {
@@ -331,7 +331,7 @@ const documentSync: CommandHandler = async ({ projectRoot, rest }) => {
   requireKnownOptions(rest, ["--id", "--file", "--metadata-file"], option => `unknown document sync option: ${option}`);
   const options = parseOptions(rest);
   const metadata = options["metadata-file"]
-    ? (JSON.parse(await readProjectFile(projectRoot, options["metadata-file"])) as DocNexusMetadata)
+    ? parseJsonArtifact<DocNexusMetadata>(await readProjectFile(projectRoot, options["metadata-file"]), "invalid_params", "metadata file " + options["metadata-file"])
     : undefined;
   const result = await syncManagedDocument(projectRoot, { id: options.id, file_path: options.file, metadata });
   return json({ ...result, library_path: libraryRelativePath(result.file_path, projectRoot) });

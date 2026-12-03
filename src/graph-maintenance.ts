@@ -18,7 +18,7 @@ export interface GraphAuditOutput {
 export async function auditGraph(root: string): Promise<GraphAuditOutput> {
   return withProjectLock(root, async () => {
     const state = await inspectRetrievalIndex(root);
-    if (!state.available) throw new Error("retrieval store is missing or unavailable; run docnexus index sync");
+    if (!state.available && state.message !== undefined) throw new DocNexusError("index_unavailable", state.message);
     if (state.schema_status !== "current") throw new DocNexusError(state.schema_status === "unsupported" ? "index_schema_incompatible" : "index_outdated", state.message ?? "synchronize the retrieval projection first");
     return (await withRetrievalDatabase(root, async db => {
       const t = tables(db);
@@ -47,7 +47,7 @@ export async function auditGraph(root: string): Promise<GraphAuditOutput> {
 }
 
 export async function repairGraph(root: string, options: { force: boolean }) {
-  if (!options.force) throw new Error("graph repair requires --force");
+  if (!options.force) throw new DocNexusError("confirmation_required", "graph repair requires --force");
   const startedAt = new Date().toISOString();
   // Forced projection reconciliation reuses unchanged vectors and repairs graph declarations.
   return withSyncedRetrieval(root, { all: true }, createDefaultEmbedder(root), async (_db, _snapshot, synced) => {

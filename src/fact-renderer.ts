@@ -1,4 +1,5 @@
 import type { ResolvedFact } from "./knowledge.js";
+import { DocNexusError } from "./errors.js";
 
 type Segment = { text: string } | { id: string; indent: string; ending: string };
 const ID = "fact_[A-Za-z0-9_-]{1,120}";
@@ -38,13 +39,13 @@ function parse(document: string): Segment[] {
           closed = true;
           break;
         }
-        if (content.trim().startsWith("<!-- docnexus:fact")) throw new Error("nested generated fact block");
+        if (content.trim().startsWith("<!-- docnexus:fact")) throw new DocNexusError("text_integrity_error", "nested generated fact block");
       }
-      if (!closed) throw new Error(`unclosed generated fact block: ${open[2]}`);
+      if (!closed) throw new DocNexusError("text_integrity_error", `unclosed generated fact block: ${open[2]}`);
       continue;
     }
     if (line.trim().startsWith("<!-- docnexus:fact") || line.trim() === CLOSE || line.trim().startsWith("{{fact:")) {
-      throw new Error("invalid fact reference; use {{fact:fact_id}} on a standalone line");
+      throw new DocNexusError("text_integrity_error", "invalid fact reference; use {{fact:fact_id}} on a standalone line");
     }
     segments.push({ text: raw });
   }
@@ -83,13 +84,13 @@ export function renderFactDocument(document: string, facts: ResolvedFact[] | Rea
   const rendered = parse(document).map((segment) => {
     if ("text" in segment) { offset += segment.text.length; templateOffset += segment.text.length; return segment.text; }
     let fact = byId.get(segment.id);
-    if (!fact) throw new Error(`unknown fact reference: ${segment.id}`);
+    if (!fact) throw new DocNexusError("text_integrity_error", `unknown fact reference: ${segment.id}`);
     const seen = new Set<string>();
     while (fact.status === "superseded" && fact.replaced_by) {
-      if (seen.has(fact.id)) throw new Error(`cyclic fact reference: ${segment.id}`);
+      if (seen.has(fact.id)) throw new DocNexusError("text_integrity_error", `cyclic fact reference: ${segment.id}`);
       seen.add(fact.id);
       const successor = byId.get(fact.replaced_by);
-      if (!successor) throw new Error(`unknown replacement fact: ${fact.replaced_by}`);
+      if (!successor) throw new DocNexusError("text_integrity_error", `unknown replacement fact: ${fact.replaced_by}`);
       fact = successor;
     }
     references.push({ reference_id: segment.id, fact_id: fact.id, status: fact.status, source_document_id: fact.document_id });

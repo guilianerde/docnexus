@@ -1,4 +1,4 @@
-import { DocNexusError, rereadCommand } from "./errors.js";
+import { DocNexusError, parseJsonArtifact, rereadCommand } from "./errors.js";
 import { withProjectLock } from "./project-lock.js";
 import { mkdir, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -124,7 +124,7 @@ async function readManifest(directory: string): Promise<DraftManifest | undefine
     }
     throw error;
   });
-  return content === undefined ? undefined : (JSON.parse(content) as DraftManifest);
+  return content === undefined ? undefined : parseJsonArtifact<DraftManifest>(content, "draft_invalid", "draft manifest.json");
 }
 
 async function writeManifest(directory: string, manifest: DraftManifest): Promise<void> {
@@ -320,7 +320,7 @@ export async function loadSealedDraft(projectRoot: string, draftIdInput: string)
       const preview = await readFile(join(directory, "preview.md"), "utf8");
       if (sha256(preview) !== manifest.rendered_hash) throw new DocNexusError("draft_changed", `draft ${draftId} preview changed after sealing; seal it again`);
     }
-    return { manifest, source, document, metadata: JSON.parse(metadataText) as DocNexusMetadata };
+    return { manifest, source, document, metadata: parseJsonArtifact<DocNexusMetadata>(metadataText, "draft_invalid", "draft " + draftId + " metadata.json") };
   });
 }
 
