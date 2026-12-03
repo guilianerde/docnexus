@@ -85,6 +85,21 @@ try {
   delete cliEnvironment.DOCNEXUS_EMBEDDER;
   delete cliEnvironment.DOCNEXUS_DATABASE_URL;
 
+  const sharedHome = join(smokeRoot, "shared-home");
+  const sharedRemote = join(smokeRoot, "shared-remote.git");
+  const sharedProject = join(smokeRoot, "shared-project");
+  const sharedEnvironment = { ...cliEnvironment, DOCNEXUS_HOME: sharedHome };
+  await mkdir(sharedProject);
+  await run("git", ["init", "--bare", "--initial-branch=main", sharedRemote], { cwd: smokeRoot, env: sharedEnvironment });
+  const setup = await runJson(cliPath, ["setup", "--git-remote", sharedRemote], smokeRoot, sharedEnvironment);
+  const shared = await runJson(cliPath, ["init", "--agent", "codex"], sharedProject, sharedEnvironment);
+  assert(setup.created && setup.git_hooks.ok && shared.project_id === "shared-project", "shared initialization failed");
+  assert(!await stat(join(sharedProject, ".docnexus")).then(() => true).catch(() => false), "shared initialization created project-local runtime state");
+  const sharedSkill = await realpath(join(sharedProject, ".agents", "skills", "docnexus"));
+  assert(sharedSkill === join(installedPackagePath, "skills", "docnexus"), "shared skill did not link to the installed package");
+  const sharedResults = await runJson(cliPath, ["--all-projects", "search", "shared smoke"], smokeRoot, sharedEnvironment);
+  assert(sharedResults.projects.length === 1 && sharedResults.projects[0].project_id === shared.project_id, "explicit search did not discover the shared project");
+
   const initialized = await runJson(cliPath, ["init", "--agent", "codex"], projectDirectory, cliEnvironment);
   assert(initialized.initialized === true, "init did not report an initialized project");
   assert(initialized.workspace === join(await realpath(projectDirectory), "docnexus"), "init did not create the docnexus workspace");

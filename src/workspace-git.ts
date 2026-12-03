@@ -3,12 +3,12 @@ import { lstat, realpath } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { DocNexusError } from "./errors.js";
-import { workspacePath, workspaceDirectory } from "./layout.js";
+import { sharedHome, sharedProjectId, workspacePath, workspaceDirectory } from "./layout.js";
 import { assertNoSymbolicLinks, atomicWrite, readIfExists } from "./workspace-io.js";
 
 const execute = promisify(execFile);
 
-interface GitOptions { indexFile?: string; input?: string }
+interface GitOptions { indexFile?: string; input?: string; timeout?: number }
 
 function gitEnvironment(indexFile?: string) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
@@ -27,7 +27,7 @@ export interface WorkspaceGitPlan {
 async function git(root: string, args: string[], allow?: "no_repository" | "detached", raw = false, options: GitOptions = {}): Promise<string | undefined> {
   // Inherited Git routing must not redirect an operation into the business repository.
   try {
-    const execution = execute("git", ["-C", root, ...args], { env: gitEnvironment(options.indexFile), timeout: 10_000, maxBuffer: 16 * 1024 * 1024 });
+    const execution = execute("git", ["-C", root, ...args], { env: gitEnvironment(options.indexFile), timeout: options.timeout ?? 10_000, maxBuffer: 16 * 1024 * 1024 });
     execution.child.stdin?.on("error", () => {}); // execFile reports a failed child through its promise.
     execution.child.stdin?.end(options.input);
     const { stdout } = await execution;
@@ -38,7 +38,7 @@ async function git(root: string, args: string[], allow?: "no_repository" | "deta
     if (allow === "no_repository" && failure.stderr?.includes("not a git repository")) return undefined;
     if (allow === "detached" && failure.code === 1) return undefined;
     // Native driver messages can contain credentials from the remote or local config.
-    throw new DocNexusError("git_operation_failed", `Git ${args[0]} failed; inspect repository permissions and configuration before retrying.`);
+    throw new DocNexusError("git_operation_failed", `Git ${args[args[0] === "--literal-pathspecs" ? 1 : 0]} failed; inspect repository permissions and configuration before retrying.`);
   }
 }
 
@@ -128,6 +128,10 @@ async function assertSingleBranch(root: string, branch: string): Promise<void> {
 
 /** A pin lives outside the checkout so switching to an older commit cannot erase it. */
 export async function assertWorkspaceBranch(root: string): Promise<void> {
+  if (sharedProjectId(root)) {
+    await sharedRepositoryBranch(sharedHome());
+    return;
+  }
   const metadata = await lstat(join(workspacePath(root), ".git")).catch(error => {
     if (error.code === "ENOENT") return undefined;
     throw error;
@@ -144,6 +148,18 @@ export async function assertWorkspaceBranch(root: string): Promise<void> {
   }
   await assertWorkspaceRepository(root);
   await assertSingleBranch(root, policy.branch);
+}
+
+export async function sharedRepositoryBranch(home: string): Promise<string> {
+  const repository = join(home, "repo");
+  const pinPath = "repo/.git/docnexus-shared-branch";
+  await assertNoSymbolicLinks(home, pinPath);
+  await assertNoSymbolicLinks(home, "repo/.git/HEAD");
+  const branch = (await readIfExists(join(home, pinPath)))?.trim();
+  if (!branch) throw new DocNexusError("project_not_initialized", "Shared repository is missing; run docnexus setup --git-remote <url>.");
+  const head = (await readIfExists(join(repository, ".git", "HEAD")))?.trim();
+  if (head !== `ref: refs/heads/${branch}`) throw new DocNexusError("git_branch_mismatch", `Return the shared repository to ${branch} before using DocNexus.`);
+  return branch;
 }
 
 /** Read-only preflight: do not create knowledge or modify either repository on a known conflict. */

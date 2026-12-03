@@ -3,12 +3,13 @@ import { checkEmbeddingRuntime, type DefaultEmbeddingRuntimeCheck } from "./embe
 import { checkPostgresVectorIndex } from "./postgres-store.js";
 import { inspectRetrievalIndex, type RetrievalIndexState } from "./retrieval-index.js";
 import { resolve } from "node:path";
-import { workspacePath } from "./layout.js";
+import { sharedProjectId, workspacePath } from "./layout.js";
 import { inspectRecords, type RecordsState } from "./managed-documents.js";
 import { requireInitializedProject } from "./project.js";
 import { inspectSkills, type SkillsState } from "./skills.js";
 import { inspectProjectGitHooks } from "./git-hook-setup.js";
 import type { GitHooksHealth } from "./git-hooks.js";
+import { manageSharedGitHooks } from "./shared-git-hooks.js";
 
 interface Check {
   ok: boolean;
@@ -35,12 +36,12 @@ export interface DoctorOutput {
 }
 
 /** Diagnose text, derived stores and the local model without repairing memory or indexes. */
-export async function runDoctor(projectRoot: string): Promise<DoctorOutput> {
+export async function runDoctor(projectRoot: string, host?: string): Promise<DoctorOutput> {
   const root = resolve(projectRoot);
   const node = { ok: Number(process.versions.node.split(".")[0]) >= 22, version: process.version };
   const recommendations: string[] = [];
   const issues: ErrorEnvelope[] = [];
-  const project: DoctorOutput["checks"]["project"] = { ok: false, initialized: false, project_root: root };
+  const project: DoctorOutput["checks"]["project"] = { ok: false, initialized: false, project_root: host ?? root };
   let skills: DoctorOutput["checks"]["skills"] = { ok: false, skipped: true };
   let records: DoctorOutput["checks"]["records"] = { ok: false, skipped: true };
   let index: DoctorOutput["checks"]["index"] = { ok: false, skipped: true };
@@ -56,9 +57,11 @@ export async function runDoctor(projectRoot: string): Promise<DoctorOutput> {
     recommendations.push(`Run "docnexus init" in ${root}.`);
   }
   if (project.ok) {
-    gitHooks = await inspectProjectGitHooks(root);
+    gitHooks = sharedProjectId(root) ? await manageSharedGitHooks("status").catch(error => ({
+      ok: false, status: "unavailable", installed: false, message: String(error)
+    })) : await inspectProjectGitHooks(root);
     if (!gitHooks.ok) recommendations.push(gitHooks.message ?? "Restore Git hooks with the normal npm installation and docnexus init.");
-    const state = await inspectSkills(root);
+    const state = await inspectSkills(host ?? root, Boolean(sharedProjectId(root)));
     skills = { ...state, ok: state.missing.length === 0 && !state.outdated };
     if (!skills.ok) recommendations.push("Run docnexus skills sync to restore the project skills.");
     if (Object.values(state.links).every((link) => link.missing.length > 0)) {

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { asDocNexusError, DocNexusError, errorDefinitions } from "./errors.js";
 import { withProjectLock } from "./project-lock.js";
 import { packageVersion } from "./skills.js";
+import { displayPath } from "./layout.js";
 import { atomicWrite, assertNoSymbolicLinks, ensureIgnoredEntries, readIfExists } from "./workspace-io.js";
 import { usageMetrics, type UsageMetrics } from "./usage-metrics.js";
 
@@ -53,7 +54,7 @@ export async function usageStatus(root: string) {
   return withProjectLock(root, async () => {
     const config = await readConfig(root);
     const log = await readEvents(root);
-    return { enabled: config?.enabled ?? false, log_file: logFile, bytes: log.bytes, max_bytes: USAGE_MAX_BYTES,
+    return { enabled: config?.enabled ?? false, log_file: displayPath(root, logFile), bytes: log.bytes, max_bytes: USAGE_MAX_BYTES,
       full: config?.full === true || log.bytes >= USAGE_MAX_BYTES, events: log.events.length, invalid_lines: log.invalid_lines,
       latest_query_event: log.events.findLast(event => event.kind === "command" && event.query_id)?.event_id ?? null };
   });

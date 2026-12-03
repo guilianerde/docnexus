@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 import { DocNexusError, asDocNexusError, errorEnvelope } from "./errors.js";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { runDoctor } from "./doctor.js";
 import { ensureManagedWorkspace } from "./managed-documents.js";
 import { requireInitializedProject } from "./project.js";
-import { ensureSkillsCurrent } from "./skills.js";
+import { ensureSkillsCurrent, parseSkillsTargets } from "./skills.js";
 import { withProjectLock } from "./project-lock.js";
 import { startDocumentViewer } from "./viewer.js";
 import { observeUsage } from "./usage.js";
 import { resolveCommand } from "./cli-commands.js";
-import { json } from "./cli-options.js";
+import { json, parseOptions, requireKnownOptions, takeFlag } from "./cli-options.js";
+import { internalPath, isSharedProjectId, projectMarkerPath, sharedProjectId } from "./layout.js";
+import { detachSharedProject, findProjectRoot, initializeSharedProject, listSharedProjects, readSharedBinding, setupSharedRepository, sharedProjectRoot, sharedSetupExists, syncSharedRepository } from "./shared-project.js";
+import { checkSharedGitCommit, manageSharedGitHooks } from "./shared-git-hooks.js";
 
 export interface RunCliDependencies {
   doctor?: typeof runDoctor;
@@ -28,22 +31,77 @@ export async function runCli(
 ): Promise<string> {
   try {
     const invocation = parseInvocation(argv, cwd);
-    const [command, subcommand] = invocation.argv;
-    // Hook callbacks must capture state without preflight writes or recovery;
-    // their handlers own the project/index lock ordering.
-    if (command === "git") return await runCliUnlocked(argv, cwd, dependencies);
-    const computesEmbeddings = command === "recall"
-      || (command === "index" && ["sync", "rebuild"].includes(subcommand))
-      || (command === "graph" && subcommand === "repair");
-    return await observeUsage(invocation.projectRoot, invocation.argv, () => computesEmbeddings
-      ? runCliUnlocked(argv, cwd, dependencies)
-      : withProjectLock(invocation.projectRoot, () => runCliUnlocked(argv, cwd, dependencies)));
+    const { projectRoot: host, scope } = invocation;
+    if (scope) {
+      const ids = scope === "all" ? await listSharedProjects() : [...new Set(scope)];
+      const fullDocument = invocation.argv[0] === "document";
+      const projects = [];
+      for (const id of ids) {
+        const root = await sharedProjectRoot(id);
+        const result = { project_id: id, ...JSON.parse(await runProjectCommand({ ...invocation, projectRoot: root }, dependencies)) };
+        if (fullDocument) return json(result);
+        projects.push(result);
+      }
+      return json({ projects });
+    }
+    const [command, ...args] = invocation.argv;
+    if (command === "git" && args.length === 1 && args[0] === "shared-check") return json(await checkSharedGitCommit(cwd));
+    if (command === "setup") {
+      requireKnownOptions(args, ["--git-remote"], () => "Usage: docnexus setup --git-remote <url>");
+      return json(await setupSharedRepository(parseOptions(args)["git-remote"], cwd));
+    }
+    const id = await readSharedBinding(host);
+    if (id && command === "git") {
+      if (args[0] === "hooks" && args.length === 2) return json(await manageSharedGitHooks(args[1]));
+      throw new DocNexusError("invalid_params", "Usage: docnexus git hooks install|status|uninstall");
+    }
+    if (command === "init") {
+      const [bind, optionsArgs] = takeFlag(args, "--bind");
+      requireKnownOptions(optionsArgs, ["--name", "--agent", "--git-remote", "--output-dir"], option => `unknown init option: ${option}`);
+      const options = parseOptions(optionsArgs);
+      const localOptions = options["output-dir"] !== undefined || options["git-remote"] !== undefined;
+      const requestedShared = id !== undefined || bind || options.name !== undefined;
+      if (requestedShared && localOptions) throw new DocNexusError("invalid_params", "Shared init cannot use --git-remote or --output-dir. Configure the remote with docnexus setup.");
+      const localProject = existsSync(projectMarkerPath(host)) || existsSync(join(internalPath(host), "package.json"));
+      if (requestedShared || (!localOptions && sharedSetupExists() && !localProject)) {
+        const agents = options.agent === "none" ? [] : parseSkillsTargets(options.agent ?? "all");
+        return json(await initializeSharedProject(host, options.name, bind, agents));
+      }
+    }
+    if (command === "sync") {
+      if (args.length === 1 && args[0] === "--pull-only") return json(await syncSharedRepository());
+      requireKnownOptions(args, ["--message"], () => "Usage: docnexus sync [--message <message> | --pull-only]");
+      if (!id) throw new DocNexusError("project_not_initialized", "Bind this project with docnexus init, or run docnexus sync --pull-only to fetch shared knowledge.");
+      return json(await syncSharedRepository(id, parseOptions(args).message));
+    }
+    if (id && command === "reset") {
+      if (args.some(arg => arg !== "--force")) throw new DocNexusError("invalid_params", "Usage: docnexus reset --force");
+      return json(await detachSharedProject(host, args.includes("--force")));
+    }
+    if (id && command !== "protocol") {
+      const root = await sharedProjectRoot(id);
+      return await runProjectCommand({ ...invocation, projectRoot: root }, dependencies, host);
+    }
+    if (sharedProjectId(host)) throw new DocNexusError("invalid_params", "Run from a bound business directory or select a project explicitly for retrieval.");
+    return await runProjectCommand(invocation, dependencies);
   } catch (error) { throw asDocNexusError(error); }
 }
 
-async function runCliUnlocked(argv: string[], cwd: string, dependencies: RunCliDependencies): Promise<string> {
+async function runProjectCommand(invocation: Invocation, dependencies: RunCliDependencies, host?: string): Promise<string> {
+  const [command, subcommand] = invocation.argv;
+  // Hook callbacks must capture state without preflight writes or recovery;
+  // their handlers own the project/index lock ordering.
+  if (command === "git") return runCliUnlocked(invocation, dependencies, host);
+  const computesEmbeddings = command === "recall"
+    || (command === "index" && ["sync", "rebuild"].includes(subcommand))
+    || (command === "graph" && subcommand === "repair");
+  return observeUsage(invocation.projectRoot, invocation.argv, () => computesEmbeddings
+    ? runCliUnlocked(invocation, dependencies, host)
+    : withProjectLock(invocation.projectRoot, () => runCliUnlocked(invocation, dependencies, host)));
+}
+
+async function runCliUnlocked(invocation: Invocation, dependencies: RunCliDependencies, host?: string): Promise<string> {
   const { doctor } = { ...defaultDependencies, ...dependencies };
-  const invocation = parseInvocation(argv, cwd);
   const [command, subcommand, ...rest] = invocation.argv;
   const projectRoot = invocation.projectRoot;
   const resolved = resolveCommand(command, subcommand);
@@ -55,14 +113,14 @@ async function runCliUnlocked(argv: string[], cwd: string, dependencies: RunCliD
     throw new DocNexusError("unknown_command", `Unknown command. Usage:
 ${USAGE}`);
   }
-  return resolved.handler({ projectRoot, subcommand, rest, args: invocation.argv.slice(1), doctor });
+  return resolved.handler({ projectRoot, host, subcommand, rest, args: invocation.argv.slice(1), doctor });
 }
 
 async function preflightWorkspace(projectRoot: string, syncingSkills: boolean): Promise<void> {
   await withProjectLock(projectRoot, async () => {
     await requireInitializedProject(projectRoot);
     // Workspace skills follow the installed package; reads use text records directly.
-    if (syncingSkills) return;
+    if (syncingSkills || sharedProjectId(projectRoot)) return;
     const synced = await ensureSkillsCurrent(projectRoot);
     if (synced) {
       await ensureManagedWorkspace(projectRoot);
@@ -72,6 +130,9 @@ async function preflightWorkspace(projectRoot: string, syncingSkills: boolean): 
 }
 
 const USAGE = `Setup
+  docnexus setup --git-remote <url>
+  docnexus init [--name <project_id>] [--bind] [--agent claude|codex|all|none]
+  docnexus sync [--message <message> | --pull-only]
   docnexus init [--output-dir <directory>] [--agent claude|codex|all] [--git-remote <url>]
   docnexus --project-root path/to/project init [--git-remote <url>]
   docnexus skills sync
@@ -89,7 +150,7 @@ Capture (extract -> seal -> ingest)
   docnexus draft list [--status open|ready|ingested|invalid]
   docnexus draft discard --id <draft_id> --force
   Managed document --file paths are relative to the configured library root, e.g. auth/rotation.md.
-  Seal and preview return library_path as the final project-relative destination; do not pass it to --file.
+  Seal and preview return library_path as the destination; pass file_path to --file.
 
 Related-page impact tracking
   docnexus impact save --file <project-relative-input.json>
@@ -98,6 +159,8 @@ Related-page impact tracking
   docnexus impact set --id <impact_id> --document <document_id> --status pending|done|dismissed --reason <basis> --revision <hash>
 
 Find and read
+  docnexus [--project <a,b> | --all-projects] search|recall <query> [--limit 5]
+  docnexus --project <project_id> document get --id <document_id>
   docnexus search "local memory" --limit 5 [--category <name>]
   docnexus recall "local memory" --limit 5 [--mode hybrid|vector] [--category <name>]
   docnexus recall "local memory" --return-unit window|section|page --context-budget 4000 [--category <name>]
@@ -129,20 +192,49 @@ Maintenance
   docnexus embeddings install --from <model_dir> [--replace]
   docnexus reset --force`;
 
-function parseInvocation(argv: string[], cwd: string): { argv: string[]; projectRoot: string; json: boolean } {
+interface Invocation { argv: string[]; projectRoot: string; json: boolean; scope?: "all" | string[] }
+
+function parseInvocation(argv: string[], cwd: string): Invocation {
   const args = [...argv];
-  let projectRoot = resolve(cwd), json = false;
-  while (args[0] === "--json" || args[0] === "--project-root") {
-    if (args.shift() === "--json") { json = true; continue; }
+  let projectRoot: string | undefined, json = false, scope: Invocation["scope"];
+  const scopeFlags = ["--project", "--all-projects"];
+  const readScope = (flag: string, value: string | undefined) => {
+    if (scope) throw new DocNexusError("invalid_params", "Choose only one project scope.");
+    if (flag === "--all-projects") { scope = "all"; return; }
+    if (!value || value.startsWith("--")) throw new DocNexusError("invalid_params", "--project requires a comma-separated project list.");
+    const ids = value.split(",");
+    if (!ids.every(isSharedProjectId)) throw new DocNexusError("invalid_params", "--project requires valid lowercase shared project names.");
+    scope = ids;
+  };
+  while (["--json", "--project-root", ...scopeFlags].includes(args[0])) {
+    const flag = args.shift()!;
+    if (flag === "--json") { json = true; continue; }
+    if (scopeFlags.includes(flag)) { readScope(flag, flag === "--project" ? args.shift() : undefined); continue; }
     const root = args.shift();
     if (!root || root.startsWith("--")) throw new DocNexusError("invalid_params", "--project-root requires a value");
     projectRoot = resolve(cwd, root);
+  }
+  const retrieval = ["search", "recall"].includes(args[0]);
+  if (retrieval) {
+    for (let index = 2; index < args.length; index++) {
+      const flag = args[index];
+      if (scopeFlags.includes(flag)) {
+        const [removed, value] = args.splice(index, flag === "--project" ? 2 : 1);
+        readScope(removed, value);
+        index--;
+      } else if (flag.startsWith("--") && flag !== "--json") index++;
+    }
+  }
+  const singleDocument = args[0] === "document" && args[1] === "get" && Array.isArray(scope) && scope.length === 1;
+  if (scope && (projectRoot !== undefined || (!retrieval && !singleDocument))) {
+    throw new DocNexusError("invalid_params", "Explicit scope supports search and recall, or document get with one --project, without --project-root.");
   }
   const filtered = args.filter((arg, index) => {
     if (arg !== "--json" || (index === 1 && ["search", "recall"].includes(args[0]))) return true;
     json = true; return false;
   });
-  return { argv: filtered, projectRoot, json };
+  projectRoot ??= ["setup", "protocol"].includes(args[0]) ? resolve(cwd) : findProjectRoot(cwd);
+  return { argv: filtered, projectRoot, json, scope };
 }
 
 export async function runMain(argv: string[], cwd = process.cwd()): Promise<void> {
@@ -153,7 +245,9 @@ export async function runMain(argv: string[], cwd = process.cwd()): Promise<void
       if (args.length !== 0 && (args.length !== 2 || args[0] !== "--port" || !/^\d+$/.test(args[1]))) {
         throw new DocNexusError("invalid_params", "Usage: docnexus view [--port 0]");
       }
-      const viewer = await startDocumentViewer(invocation.projectRoot, args.length ? Number(args[1]) : 0);
+      const id = await readSharedBinding(invocation.projectRoot);
+      const root = id ? await sharedProjectRoot(id) : invocation.projectRoot;
+      const viewer = await startDocumentViewer(root, args.length ? Number(args[1]) : 0);
       process.stdout.write(`DocNexus document viewer: ${viewer.url}\nProject: ${invocation.projectRoot}\nRead-only · Ctrl+C to stop\n`);
       const stop = () => { void viewer.close().catch(() => { process.exitCode = 1; }); };
       process.once("SIGINT", stop);

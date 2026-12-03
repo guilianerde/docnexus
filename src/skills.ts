@@ -5,7 +5,7 @@ import { DocNexusError } from "./errors.js";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { skillsPath, INTERNAL_DIRNAME } from "./layout.js";
-import { ensureIgnoredEntries } from "./workspace-io.js";
+import { assertNoSymbolicLinks, ensureIgnoredEntries } from "./workspace-io.js";
 
 export type SkillsTarget = "codex" | "claude";
 
@@ -120,18 +120,19 @@ export async function syncSkills(projectRoot: string, packagedSkillsRoot = bundl
  * adds a marked DocNexus block to the agent's instructions file (CLAUDE.md or AGENTS.md) so the agent loads
  * the concept index and recalls on its own. These are the only DocNexus entries outside `.docnexus/`.
  */
-export async function linkSkills(projectRoot: string, target: SkillsTarget): Promise<LinkSkillsOutput> {
+export async function linkSkills(projectRoot: string, target: SkillsTarget, shared = false): Promise<LinkSkillsOutput> {
   const directory = agentSkillsDirectory(projectRoot, target);
+  if (shared) await assertNoSymbolicLinks(projectRoot, relative(projectRoot, directory));
   await mkdir(directory, { recursive: true });
   const linked: string[] = [];
   for (const skill of SKILL_NAMES) {
-    const source = join(skillsPath(projectRoot), skill);
+    const source = join(shared ? bundledSkillsRoot() : skillsPath(projectRoot), skill);
     if (!(await stat(source).then((info) => info.isDirectory()).catch(() => false))) {
       throw new DocNexusError("skills_outdated", `skill ${skill} is missing from ${INTERNAL_DIRNAME}/skills; run "docnexus skills sync"`);
     }
     const linkPath = join(directory, skill);
     const existing = await lstat(linkPath).catch(() => undefined);
-    if (existing && !existing.isSymbolicLink()) {
+    if (existing && (!existing.isSymbolicLink() || (shared && !await pointsToSharedSkill(linkPath, skill)))) {
       throw new DocNexusError("invalid_params", `${linkPath} exists and is not a DocNexus skill link; remove it and retry`);
     }
     if (existing) {
@@ -144,18 +145,19 @@ export async function linkSkills(projectRoot: string, target: SkillsTarget): Pro
     }
     linked.push(skill);
   }
-  const contextFile = await installAgentContext(projectRoot, target);
+  const contextFile = await installAgentContext(projectRoot, target, shared);
   return { target, directory, linked, context_file: contextFile };
 }
 
 /** Removes agent links that point into this project's `.docnexus/skills/`. Other entries are left untouched. */
-export async function unlinkSkills(projectRoot: string): Promise<string[]> {
+export async function unlinkSkills(projectRoot: string, shared = false): Promise<string[]> {
   const removed: string[] = [];
   for (const target of SKILLS_TARGETS) {
     const directory = agentSkillsDirectory(projectRoot, target);
+    if (shared) await assertNoSymbolicLinks(projectRoot, relative(projectRoot, directory));
     for (const skill of SKILL_NAMES) {
       const linkPath = join(directory, skill);
-      if (await pointsIntoWorkspace(projectRoot, linkPath)) {
+      if (shared ? await pointsToSharedSkill(linkPath, skill) : await pointsIntoWorkspace(projectRoot, linkPath)) {
         await rm(linkPath, { force: true });
         removed.push(relative(projectRoot, linkPath).split("\\").join("/"));
       }
@@ -164,11 +166,11 @@ export async function unlinkSkills(projectRoot: string): Promise<string[]> {
   return removed;
 }
 
-export async function inspectSkills(projectRoot: string): Promise<SkillsState> {
+export async function inspectSkills(projectRoot: string, shared = false): Promise<SkillsState> {
   const installed: string[] = [];
   const missing: string[] = [];
   for (const skill of SKILL_NAMES) {
-    const present = await stat(join(skillsPath(projectRoot), skill, "SKILL.md")).then((info) => info.isFile()).catch(() => false);
+    const present = await stat(join(shared ? bundledSkillsRoot() : skillsPath(projectRoot), skill, "SKILL.md")).then((info) => info.isFile()).catch(() => false);
     (present ? installed : missing).push(skill);
   }
   const links = {} as SkillsState["links"];
@@ -176,13 +178,22 @@ export async function inspectSkills(projectRoot: string): Promise<SkillsState> {
     const state = { linked: [] as string[], missing: [] as string[] };
     for (const skill of SKILL_NAMES) {
       const linkPath = join(agentSkillsDirectory(projectRoot, target), skill);
-      (await pointsIntoWorkspace(projectRoot, linkPath) ? state.linked : state.missing).push(skill);
+      const linked = shared ? await pointsToSharedSkill(linkPath, skill) : await pointsIntoWorkspace(projectRoot, linkPath);
+      (linked ? state.linked : state.missing).push(skill);
     }
     links[target] = state;
   }
-  const version = await readSkillsVersion(projectRoot);
   const current = packageVersion();
+  const version = shared ? current : await readSkillsVersion(projectRoot);
   return { installed, missing, version, package_version: current, outdated: version !== current, links };
+}
+
+async function pointsToSharedSkill(path: string, skill: string): Promise<boolean> {
+  const target = await readlink(path).catch((error: NodeJS.ErrnoException) => {
+    if (["ENOENT", "EINVAL", "UNKNOWN"].includes(error.code ?? "")) return undefined;
+    throw error;
+  });
+  return target !== undefined && resolve(dirname(path), target) === join(bundledSkillsRoot(), skill);
 }
 
 async function pointsIntoWorkspace(projectRoot: string, linkPath: string): Promise<boolean> {

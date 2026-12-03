@@ -4,11 +4,12 @@ import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { writeConceptIndex } from "./concepts.js";
 import { ensureCategoryGuide } from "./category-guide.js";
-import { draftsPath, PROJECT_FORMAT_VERSION, internalPath, INTERNAL_DIRNAME, libraryPath, normalizeOutputDirectory, projectMarkerPath, WORKSPACE_DIRNAME, WORKSPACE_INSTALLATION_ENTRIES, workspaceDirectory, workspacePath, withOutputDirectory } from "./layout.js";
+import { draftsPath, PROJECT_FORMAT_VERSION, internalPath, INTERNAL_DIRNAME, libraryPath, normalizeOutputDirectory, projectMarkerPath, sharedProjectId, WORKSPACE_DIRNAME, WORKSPACE_INSTALLATION_ENTRIES, workspaceDirectory, workspacePath, withOutputDirectory } from "./layout.js";
 import { atomicWrite, ensureIgnoredEntries, readIfExists } from "./workspace-io.js";
 import { assertNoSymbolicLinks, ensureManagedWorkspace } from "./managed-documents.js";
 import { type LinkSkillsOutput, linkSkills, type SkillsTarget, syncSkills } from "./skills.js";
 import { assertWorkspaceRepository, configureWorkspaceGit, prepareWorkspaceGit } from "./workspace-git.js";
+import { requireSharedProject } from "./shared-project.js";
 
 export { projectMarkerPath, PROJECT_FORMAT_VERSION };
 
@@ -67,6 +68,11 @@ async function readMarker(root: string): Promise<ProjectMarker | undefined> {
 export async function requireInitializedProject(projectRoot: string): Promise<string> {
   return withProjectLock(projectRoot, async () => {
     const root = await assertProjectDirectory(projectRoot);
+    const id = sharedProjectId(root);
+    if (id) {
+      await requireSharedProject(root, id);
+      return root;
+    }
     if (!(await readMarker(root))) {
       throw new DocNexusError("project_not_initialized", `DocNexus project is not initialized: ${root}. Run "docnexus init" in that project first.`);
     }

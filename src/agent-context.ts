@@ -2,6 +2,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { workspaceDirectory } from "./layout.js";
 import type { SkillsTarget } from "./skills.js";
+import { assertNoSymbolicLinks } from "./workspace-io.js";
 
 const START = "<!-- docnexus:start -->";
 const END = "<!-- docnexus:end -->";
@@ -10,7 +11,16 @@ export function agentContextFile(target: SkillsTarget): string {
   return target === "claude" ? "CLAUDE.md" : "AGENTS.md";
 }
 
-function block(target: SkillsTarget, projectRoot: string): string {
+function block(target: SkillsTarget, projectRoot: string, shared: boolean): string {
+  if (shared) return [
+    START,
+    "## DocNexus project memory",
+    "",
+    "- From this project, use the global `docnexus` CLI. For earlier decisions or existing behavior, load the `docnexus-recall` skill and query this project's memory. Use `docnexus concepts --format md` to browse it.",
+    "- Keep automatic retrieval within this project. Use `--project` or `--all-projects` only when the user explicitly asks for a different or wider scope.",
+    "- Offer to capture durable knowledge with the `docnexus` skill. Store it or run `docnexus sync` only with the user's explicit authorization.",
+    END
+  ].join("\n");
   // Claude Code expands `@path` imports in CLAUDE.md; the root map is size-capped so loading it stays cheap.
   const conceptMap = target === "claude"
     ? `@${workspaceDirectory(projectRoot)}/CONCEPTS.md`
@@ -29,8 +39,9 @@ function block(target: SkillsTarget, projectRoot: string): string {
 }
 
 /** Inserts or refreshes the DocNexus block in the agent's project instructions file. */
-export async function installAgentContext(projectRoot: string, target: SkillsTarget): Promise<string> {
+export async function installAgentContext(projectRoot: string, target: SkillsTarget, shared = false): Promise<string> {
   const file = agentContextFile(target);
+  if (shared) await assertNoSymbolicLinks(projectRoot, file);
   const path = join(projectRoot, file);
   const current = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") {
@@ -41,8 +52,8 @@ export async function installAgentContext(projectRoot: string, target: SkillsTar
   const start = current.indexOf(START);
   const end = current.indexOf(END);
   const next = start >= 0 && end > start
-    ? `${current.slice(0, start)}${block(target, projectRoot)}${current.slice(end + END.length)}`
-    : `${current}${current.length === 0 || current.endsWith("\n\n") ? "" : current.endsWith("\n") ? "\n" : "\n\n"}${block(target, projectRoot)}\n`;
+    ? `${current.slice(0, start)}${block(target, projectRoot, shared)}${current.slice(end + END.length)}`
+    : `${current}${current.length === 0 || current.endsWith("\n\n") ? "" : current.endsWith("\n") ? "\n" : "\n\n"}${block(target, projectRoot, shared)}\n`;
   if (next !== current) {
     await writeFile(path, next);
   }

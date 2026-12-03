@@ -7,19 +7,25 @@ description: Entry point for DocNexus project memory. Use when the user asks Doc
 
 DocNexus keeps curated project memory in the configured knowledge output (default `docnexus/`) and finds it through keyword search, local vector recall with graph evidence, and full-document reads. This skill decides which workflow runs; the workflow skills perform the steps.
 
-Run commands from the project root using `./.docnexus/node_modules/.bin/docnexus`. Do not change into `.docnexus/`; from another directory pass `--project-root <project>`. Never use a global CLI or another repository's build.
+Use `docnexus` from the bound project. For a project-local npm installation, substitute `./.docnexus/node_modules/.bin/docnexus` in the examples. Use `--project-root <project>` from outside the project.
 
 ## Workspace
 
-Run `docnexus status` and use `workspace_path` and `library_path`. Knowledge output is always `<parent>/docnexus/`. Configure the parent once with `init --output-dir <project-relative-parent>` (default: project root); `.docnexus/project.json` persists this parent as `output_dir`. Any `docnexus/` knowledge paths below are default examples; substitute the configured output. Follow CLI-returned paths directly.
+Use `docnexus status` to find `workspace_path`, `library_path`, and `internal_directory`. In a shared setup, these point into the DocNexus home. Treat `docnexus/` paths below as examples for the project-local layout and use paths returned by the CLI for the active project.
 
 ```text
+Shared layout
+.docnexus.json                    project binding in the business repository
+<home>/repo/<project_id>/         CONCEPTS.md, concepts/, library/, records/, impacts/
+<home>/state/<project_id>/        local drafts, retrieval data and recovery journal
+
+Project-local layout
 .docnexus/     package.json, package-lock.json, node_modules/, project.json,
                skills/, schemas/, drafts/, store/, .runtime/
 <output>/     CONCEPTS.md, concepts/, library/, records/<id>/, impacts/
 ```
 
-During normal capture, agents write only inside drafts. Users may edit `library/` files by hand; such edits are adopted with `document sync`. An authorized Git conflict recovery may also merge source, metadata and timeline under `records/` following `docnexus-library`'s [Git merge workflow](../docnexus-library/references/git-merge.md); let the CLI rebuild `record.json`. Never edit `store/`.
+During normal capture, agents write only inside drafts. Users may edit `library/` files by hand and adopt those edits with `document sync`. For a project-local Git workspace, follow the [Git merge workflow](../docnexus-library/references/git-merge.md) when asked to recover a merge. For a shared workspace, ask the user to review Git conflicts and use `docnexus sync` only when the user explicitly asks to synchronize the remote.
 
 ## Working with memory
 
@@ -27,6 +33,7 @@ Memory is used proactively, not only on request:
 
 1. Decide from the task itself whether memory matters, not from `docnexus/CONCEPTS.md`. That file is only a short category map (it may already be loaded through CLAUDE.md or AGENTS.md); a topic missing from it may still be stored.
 2. If the task changes existing modules, behavior, interfaces or conventions, or depends on earlier decisions, run `docnexus-recall` yourself before planning or editing. Do not ask the user for permission; recall is read-only. Skip trivial, self-contained work.
+   Scope automatic retrieval to the current project. Use `--project` or `--all-projects` only for a scope the user explicitly requests.
 3. When the work produces a decision, convention, or explanation worth keeping, offer to capture it. Capture only after the user agrees.
 4. When project context or related knowledge changes, proactively review affected categories using the project, existing catalog and related documents. Reuse or evolve the project's vocabulary as needed; `docnexus-library` owns category-only adjustments. Apply changes within authorized capture/update/classification work or standing classification authorization already given; a read-only task alone grants no new write permission.
 
@@ -37,10 +44,10 @@ For a known Git merge conflict, follow the library Git merge workflow directly b
 Otherwise, run once per conversation before the first DocNexus command:
 
 ```bash
-./.docnexus/node_modules/.bin/docnexus status
+docnexus status
 ```
 
-- Not initialized → tell the user to run `./.docnexus/node_modules/.bin/docnexus init --agent claude` (or `codex`) and stop.
+- Not initialized → tell the user to run `docnexus init --agent claude` (or `codex`) and stop.
 - Unsupported format → report that format 7 requires a fresh project. No legacy data migration is provided; never delete old data or reset without explicit authorization.
 - `records.edited` is not empty → the user edited library files by hand. Offer `docnexus-library` → *Adopt hand edits*.
 - `records.missing_library` or `records.invalid_records` is not empty → use `docnexus-maintain` to diagnose.

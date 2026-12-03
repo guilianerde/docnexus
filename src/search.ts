@@ -1,7 +1,7 @@
 import { isDocumentCategory } from "./types.js";
 import { DocNexusError } from "./errors.js";
 import { withProjectLock } from "./project-lock.js";
-import { libraryRelativePath } from "./layout.js";
+import { displayPath, libraryRelativePath } from "./layout.js";
 import { refreshFactViews } from "./managed-documents.js";
 import { loadWorkspaceSnapshot, type WorkspaceSnapshot } from "./workspace-snapshot.js";
 import { factsForDocuments, type ResolvedFact } from "./knowledge.js";
@@ -134,7 +134,7 @@ export function searchSnapshot(snapshot: WorkspaceSnapshot, input: SearchInput):
     results.push({
       id: document.id,
       file_path: document.file_path,
-      library_path: libraryRelativePath(document.file_path, snapshot.root),
+      library_path: displayPath(snapshot.root, libraryRelativePath(document.file_path, snapshot.root)),
       title: document.title,
       summary: metadata.summary,
       matched_terms: matched,

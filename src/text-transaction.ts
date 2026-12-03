@@ -1,6 +1,6 @@
 import { mkdir, realpath, rm, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { workspaceDirectory } from "./layout.js";
+import { sharedHome, sharedProjectId, workspaceDirectory } from "./layout.js";
 import { withProjectLock } from "./project-lock.js";
 import { DocNexusError, parseJsonArtifact } from "./errors.js";
 import { assertNoSymbolicLinks, atomicWrite, ensureIgnoredEntries, readIfExists, syncDirectory } from "./workspace-io.js";
@@ -51,6 +51,7 @@ async function applyJournal(root: string, journal: Journal | null): Promise<void
   }
   for (const path of [...journal.remove_directories, ...journal.rollback_directories]) await safePath(root, path, true);
   const directories = new Set<string>();
+  const boundary = sharedProjectId(root) ? sharedHome() : root;
   for (const entry of journal.entries) {
     const target = await safePath(root, entry.path);
     const content = journal.phase === "apply" ? entry.after : entry.before;
@@ -59,7 +60,7 @@ async function applyJournal(root: string, journal: Journal | null): Promise<void
     } else await atomicWrite(target, content);
     // Persist newly created parent entries as well as each file's contents.
     let parent = dirname(target);
-    while (parent !== root && parent.startsWith(`${root}${sep}`)) {
+    while (parent !== boundary && parent.startsWith(`${boundary}${sep}`)) {
       directories.add(parent);
       parent = dirname(parent);
     }

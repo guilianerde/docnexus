@@ -1,6 +1,7 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { readFile, realpath } from "node:fs/promises";
 import { DocNexusError } from "./errors.js";
+import { draftsPath, sharedHome } from "./layout.js";
 
 export function parseOptions(args: string[]): Record<string, string> {
   const options: Record<string, string> = {};
@@ -49,18 +50,23 @@ export function optionalPositiveInteger(value: string | undefined, name: string)
   return value === undefined ? undefined : positiveInteger(value, name);
 }
 
-export async function readProjectFile(projectRoot: string, path: string): Promise<string> {
-  return readFile(await projectContainedPath(projectRoot, path), "utf8");
+export async function readProjectFile(projectRoot: string, path: string, sharedRoot?: string): Promise<string> {
+  return readFile(await projectContainedPath(projectRoot, path, sharedRoot), "utf8");
 }
 
-export async function projectContainedPath(projectRoot: string, path: string): Promise<string> {
+function contains(root: string, target: string): boolean {
+  const inside = relative(root, target);
+  return inside !== ".." && !inside.startsWith(`..${sep}`) && !isAbsolute(inside);
+}
+
+export async function projectContainedPath(projectRoot: string, path: string, sharedRoot?: string): Promise<string> {
   const root = await realpath(projectRoot);
   const target = await realpath(isAbsolute(path) ? path : resolve(root, path)).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") throw new DocNexusError("invalid_params", `input path does not exist inside the project: ${path}`);
     throw error;
   });
-  const inside = relative(root, target);
-  if (inside.startsWith(`..${sep}`) || inside === ".." || isAbsolute(inside)) {
+  if (sharedRoot && contains(draftsPath(sharedRoot), target)) return target;
+  if (!contains(root, target) || (sharedRoot && contains(sharedHome(), target))) {
     throw new DocNexusError("invalid_params", `input path must be inside the project: ${path}`);
   }
   return target;

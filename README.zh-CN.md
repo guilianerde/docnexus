@@ -18,7 +18,28 @@ DocNexus 为 Codex、Claude 等编码智能体提供可跨会话使用的本地�
 
 npm `postinstall` 会删除项目根目录中识别出的旧版 `docnexus/`（格式 1–6）以及 `.docnexus/` 下的旧数据，包括知识、来源和 Git 历史。npm 清单、锁文件和 `node_modules/` 会保留；无法识别的目录、外部符号链接目标、全局/npx 安装和源码仓库不受影响。该过程没有确认、迁移或备份。使用 `--ignore-scripts` 可跳过清理，但初始化仍会拒绝旧工作区。
 
-## 快速开始
+## 全局安装与共享知识库
+
+需要 Node.js 22.13.0+、npm、Git 和可访问的知识仓库。先在本机配置一次，然后到业务项目执行：
+
+```bash
+npm install -g @rowansenne/docnexus
+docnexus setup --git-remote <知识仓库地址>
+cd <业务项目目录>
+docnexus init --name payments --agent codex
+docnexus status
+docnexus sync
+```
+
+- 默认使用 `~/.docnexus`，可用绝对路径形式的 `DOCNEXUS_HOME` 覆盖。共享 Git 工作区在 `repo/`，知识按 `repo/<项目名>/` 保存。草稿、索引和事务日志保存在 `state/<项目名>/.docnexus/`。
+- `init` 默认用当前目录名生成项目名，并为 Codex 和 Claude Code 链接全局包的 Skills。用 `--agent none` 跳过接入。业务仓库可提交 `.docnexus.json`，本机的 Skills 链接由 `init` 重建。切到项目子目录也能识别绑定。绑定已存在的知识目录时使用 `docnexus init --name payments --bind`。已提交绑定的项目在新机器上完成 `setup` 后直接运行 `init`。
+- `docnexus sync` 是显式操作。它先获取远端更新并尝试快进，再验证、提交当前项目目录并推送共享分支。需要 Git 提交身份。分支分叉或有重叠的本地改动时，先在共享工作区处理后再重试。Git hooks 校验原生提交中各项目的暂存文档，冲突由用户解决。整个远程仓库共用 Git 访问权限。需要先更新本机共享目录时，可以在任意目录执行 `docnexus sync --pull-only`，只获取更新并快进。
+- 自动检索只查询当前项目。用户明确要求扩大范围时，运行 `docnexus --project payments,billing search "退款"` 或 `docnexus --all-projects recall "退款"`。结果按项目分组，`--limit` 对每个项目独立生效。可用 `docnexus --project billing document get --id <id>` 打开命中的完整文档。
+- 共享模式的 `reset --force` 只解除当前业务目录的绑定和接入，保留共享知识、Git 历史和本机项目状态。
+
+已有项目本地工作区仍可使用。迁移时先备份原知识和草稿，在一个临时业务目录初始化共享项目，把原知识工作区的 `library/`、`records/`、`impacts/` 和 `categories.md` 复制到 `status` 返回的共享知识目录，再运行 `docnexus index sync`、`docnexus doctor` 和 `docnexus sync`。确认无误后备份移走原业务目录的 `.docnexus/project.json` 及旧 DocNexus Skills 链接，再在原目录用 `init --name <项目名> --bind` 接入。原工作区可继续作为历史备份。
+
+## 项目本地安装
 
 需要 Node.js 22.13.0 或更高版本及 npm。在目标项目中执行：
 

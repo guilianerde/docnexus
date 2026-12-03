@@ -2,7 +2,7 @@ import { lstat, readdir, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 import { withProjectLock } from "./project-lock.js";
 import { assertNoSymbolicLinks, atomicWrite, readIfExists } from "./workspace-io.js";
-import { conceptIndexPath, conceptShardsPath, libraryRelativePath, WORKSPACE_DIRNAME, workspaceDirectory } from "./layout.js";
+import { conceptIndexPath, conceptShardsPath, sharedProjectId, WORKSPACE_DIRNAME, workspaceDirectory } from "./layout.js";
 import { listRecordFiles, readRecordMetadata } from "./workspace-reader.js";
 import type { EntityType, RelationshipType } from "./types.js";
 import { resolveKnowledge, type KnowledgeDocument } from "./knowledge.js";
@@ -113,8 +113,10 @@ function truncate(value: string, length: number): string {
   return value.length > length ? `${value.slice(0, length - 1)}…` : value;
 }
 
+const navigationRoot = (root?: string) => root ? sharedProjectId(root) ?? workspaceDirectory(root) : WORKSPACE_DIRNAME;
+
 function documentLine(document: ConceptIndex["documents"][number], projectRoot?: string): string {
-  return truncate(`- **${document.title}** — ${truncate(document.summary, MAX_DESCRIPTION_LENGTH)} → \`${libraryRelativePath(document.file_path, projectRoot)}\``, MAX_LINE_LENGTH);
+  return truncate(`- **${document.title}** — ${truncate(document.summary, MAX_DESCRIPTION_LENGTH)} → \`${navigationRoot(projectRoot)}/library/${document.file_path}\``, MAX_LINE_LENGTH);
 }
 
 function capped(items: string[], limit: number, more: (count: number) => string): string[] {
@@ -123,7 +125,7 @@ function capped(items: string[], limit: number, more: (count: number) => string)
 
 function conceptLine(entry: ConceptEntry, limitLists = false, projectRoot?: string): string {
   let relations = entry.relations.map((relation) => `${relation.type} ${relation.to}`);
-  let documents = entry.documents.map((path) => `\`${libraryRelativePath(path, projectRoot)}\``);
+  let documents = entry.documents.map((path) => `\`${navigationRoot(projectRoot)}/library/${path}\``);
   if (limitLists) {
     relations = capped(relations, MAX_LINE_RELATIONS, (count) => `${count} more`);
     documents = capped(documents, MAX_LINE_DOCUMENTS, (count) => `${count} more: \`docnexus concepts --query "${entry.name}"\``);
@@ -176,7 +178,7 @@ function shardHeader(category: string, index: ConceptIndex, concepts: ConceptEnt
     GENERATED_NOTICE,
     "",
     `Category \`${category}\` holds ${documentCount} document(s) and ${concepts.length} concept(s). Concepts shared with other categories list all their documents.`,
-    `Narrow retrieval to this domain with \`--category "${category}"\`. Other categories are listed in \`${projectRoot ? workspaceDirectory(projectRoot) : WORKSPACE_DIRNAME}/CONCEPTS.md\`.`,
+    `Narrow retrieval to this domain with \`--category "${category}"\`. Other categories are listed in \`${navigationRoot(projectRoot)}/CONCEPTS.md\`.`,
     ""
   ];
 }
@@ -223,7 +225,7 @@ function renderShards(index: ConceptIndex, category: string, slug: string, proje
       const name = number === 0 ? `${type}.md` : `${type}-${number + 1}.md`;
       const label = pages.length > 1 ? `${type} page ${number + 1} of ${pages.length}` : type;
       files.set(`concepts/${slug}/${name}`, [...shardHeader(category, index, concepts, label, projectRoot), `## ${type}`, "", ...page, ""].join("\n"));
-      links.push(`- ${type} ${first}–${first + page.length - 1} of ${entries.length} → \`${projectRoot ? workspaceDirectory(projectRoot) : WORKSPACE_DIRNAME}/concepts/${slug}/${name}\``);
+      links.push(`- ${type} ${first}–${first + page.length - 1} of ${entries.length} → \`${navigationRoot(projectRoot)}/concepts/${slug}/${name}\``);
       first += page.length;
     });
   }
@@ -268,14 +270,14 @@ export function renderConceptIndex(index: ConceptIndex, projectRoot?: string): s
       .sort((a, b) => b.uses - a.uses || a.entry.name.localeCompare(b.entry.name))
       .slice(0, signposts)
       .map(({ entry }) => tableCell(entry.name));
-    return `| ${tableCell(category.name)} | ${category.document_count} | ${category.concept_count} | ${key.join(", ")} | \`${projectRoot ? workspaceDirectory(projectRoot) : WORKSPACE_DIRNAME}/concepts/${names.get(category.name)}.md\` |`;
+    return `| ${tableCell(category.name)} | ${category.document_count} | ${category.concept_count} | ${key.join(", ")} | \`${navigationRoot(projectRoot)}/concepts/${names.get(category.name)}.md\` |`;
   };
   const render = (rows: string[], omitted: number) => [
     ...intro,
     "| Category | Docs | Concepts | Key concepts | File |",
     "| --- | ---: | ---: | --- | --- |",
     ...rows,
-    ...(omitted > 0 ? ["", `_${omitted} more categor${omitted === 1 ? "y" : "ies"} in \`${projectRoot ? workspaceDirectory(projectRoot) : WORKSPACE_DIRNAME}/concepts/\`._`] : []),
+    ...(omitted > 0 ? ["", `_${omitted} more categor${omitted === 1 ? "y" : "ies"} in \`${navigationRoot(projectRoot)}/concepts/\`._`] : []),
     ""
   ].join("\n");
   for (const signposts of SIGNPOST_STEPS) {

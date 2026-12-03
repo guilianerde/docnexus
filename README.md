@@ -18,7 +18,28 @@ See the [changelog](./CHANGELOG.md#0290--2026-11-19) for the 0.29.0 viewer updat
 
 npm `postinstall` deletes recognized legacy `docnexus/` directories (format 1–6) and legacy data under `.docnexus/`, including knowledge, sources and Git history. It preserves npm manifests, the lockfile and `node_modules/`; unrecognized directories, external symlink targets, global/npx installs and source checkouts are untouched. There is no confirmation, migration or backup. `--ignore-scripts` skips cleanup, but initialization still refuses legacy workspaces.
 
-## Quick start
+## Global installation and shared knowledge
+
+Requires Node.js 22.13.0+, npm, Git and access to a knowledge repository. Set up the shared checkout once, then initialize each business project:
+
+```bash
+npm install -g @rowansenne/docnexus
+docnexus setup --git-remote <knowledge-repository-url>
+cd <business-project>
+docnexus init --name payments --agent codex
+docnexus status
+docnexus sync
+```
+
+- The default home is `~/.docnexus`. Set an absolute `DOCNEXUS_HOME` to use a different directory. The single Git checkout stores knowledge under `repo/<project-name>/`, and drafts, indexes and recovery state live under `state/<project-name>/.docnexus/`.
+- `init` derives the name from the directory by default and links the global package's skills for Codex and Claude Code. Use `--agent none` to skip agent integration. Commit `.docnexus.json` in the business repository and regenerate the local skill links with `init`. CLI commands find this binding from subdirectories. Attach existing knowledge with `docnexus init --name payments --bind`. If the business project's binding is already committed, run `init` after `setup` on the new machine.
+- `docnexus sync` explicitly fetches and fast-forwards the shared branch, validates and commits changes under the current project's directory, and pushes the shared branch. Your Git commit identity must be configured. Review divergence or overlapping uncommitted changes in the shared checkout before retrying. Shared Git hooks validate staged document units on native Git commits. Resolve conflicts manually. Git permissions apply to the entire knowledge repository. From any directory, `docnexus sync --pull-only` fetches and fast-forwards without committing or pushing.
+- Automatic retrieval uses the current project. When the user explicitly requests a wider scope, use `docnexus --project payments,billing search "refund"` or `docnexus --all-projects recall "refund"`. Results are grouped by project, with `--limit` applied per project. Open a full hit with `docnexus --project billing document get --id <id>`.
+- In shared mode, `reset --force` detaches the business folder and removes its agent integration. The shared knowledge, Git history and local project state remain available.
+
+Existing project-local workspaces are compatible. To migrate, back up the old knowledge and drafts. Initialize the shared project from a temporary business folder and copy the old workspace's `library/`, `records/`, `impacts/` and `categories.md` into the shared workspace reported by `status`. Run `docnexus index sync`, `docnexus doctor` and `docnexus sync`. After checking the result, move the old `.docnexus/project.json` marker and old DocNexus skill links to your backup and run `init --name <project-name> --bind` from the original folder. Keep the old workspace for its history.
+
+## Project-local installation
 
 Requires Node.js 22.13.0+ and npm. Run in the target project:
 

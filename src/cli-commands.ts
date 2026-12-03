@@ -16,7 +16,7 @@ import {
 import { ingestDraft } from "./document-service.js";
 import { manageGitHooks, runGitHook } from "./git-hooks.js";
 import { installProjectGitHooks } from "./git-hook-setup.js";
-import { libraryRelativePath } from "./layout.js";
+import { displayPath, libraryRelativePath, sharedProjectId } from "./layout.js";
 import { validateMetadata } from "./metadata.js";
 import { initializeProject, requireInitializedProject } from "./project.js";
 import { recallEvidence } from "./recall-evidence.js";
@@ -27,7 +27,7 @@ import { auditGraph, repairGraph } from "./graph-maintenance.js";
 import { installEmbeddingModel } from "./embedding-models.js";
 import { searchDocuments } from "./search.js";
 import { resetProjectData } from "./reset.js";
-import { inspectSkills, linkSkills, parseSkillsTargets, syncSkills } from "./skills.js";
+import { bundledSkillsRoot, inspectSkills, linkSkills, packageVersion, parseSkillsTargets, SKILL_NAMES, syncSkills } from "./skills.js";
 import { entityTypes, isDocumentCategory, type DocNexusMetadata, type DocumentCategory } from "./types.js";
 import { listFacts } from "./knowledge-service.js";
 import { queryDocuments } from "./document-query.js";
@@ -45,6 +45,7 @@ import {
 
 export interface CommandContext {
   projectRoot: string;
+  host?: string;
   subcommand: string | undefined;
   /** Arguments after the subcommand. */
   rest: string[];
@@ -95,34 +96,36 @@ const init: CommandHandler = async ({ projectRoot, args }) => {
 const reset: CommandHandler = async ({ projectRoot, args }) =>
   json(await resetProjectData(projectRoot, { force: args.includes("--force") }));
 
-const doctor: CommandHandler = async ({ projectRoot, doctor }) => json(await doctor(projectRoot));
+const doctor: CommandHandler = async ({ projectRoot, doctor, host }) => json(await (host ? doctor(projectRoot, host) : doctor(projectRoot)));
 
 // Workspace setup and status.
 
 const skillsSync: CommandHandler = async ({ projectRoot }) => {
   await ensureManagedWorkspace(projectRoot);
+  if (sharedProjectId(projectRoot)) return json({ destination: bundledSkillsRoot(), synced: SKILL_NAMES, version: packageVersion() });
   return json(await syncSkills(projectRoot));
 };
 
-const skillsLink: CommandHandler = async ({ projectRoot, rest }) => {
+const skillsLink: CommandHandler = async ({ projectRoot, rest, host }) => {
   const options = parseOptions(rest);
   const links = [];
   for (const target of parseSkillsTargets(options.target)) {
-    links.push(await linkSkills(projectRoot, target));
+    links.push(await linkSkills(host ?? projectRoot, target, Boolean(host)));
   }
   return json({ links });
 };
 
-const status: CommandHandler = async ({ projectRoot }) => {
+const status: CommandHandler = async ({ projectRoot, host }) => {
   const { drafts } = await listDrafts(projectRoot);
   const draftCounts = { open: 0, ready: 0, ingested: 0, invalid: 0 };
   for (const draft of drafts) {
     draftCounts[draft.status] += 1;
   }
   const records = await inspectRecords(projectRoot);
-  const skills = await inspectSkills(projectRoot);
+  const skills = await inspectSkills(host ?? projectRoot, Boolean(host));
   return json({
     ...(await getManagedStatus(projectRoot)),
+    ...(host ? { project_root: host, project_id: sharedProjectId(projectRoot) } : {}),
     drafts: draftCounts,
     records,
     index: await inspectRetrievalIndex(projectRoot),
@@ -172,12 +175,12 @@ const draftDiscard: CommandHandler = async ({ projectRoot, rest }) => {
   return json(await discardDraft(projectRoot, { draftId: options.id, force }));
 };
 
-const metadataValidate: CommandHandler = async ({ projectRoot, rest }) => {
+const metadataValidate: CommandHandler = async ({ projectRoot, rest, host }) => {
   const options = parseOptions(rest);
   if (!options.file) {
     throw new DocNexusError("invalid_params", "metadata validate requires --file");
   }
-  return json(validateMetadata(parseJsonArtifact(await readProjectFile(projectRoot, options.file), "invalid_params", "metadata file " + options.file)));
+  return json(validateMetadata(parseJsonArtifact(await readProjectFile(host ?? projectRoot, options.file, host ? projectRoot : undefined), "invalid_params", "metadata file " + options.file)));
 };
 
 const documentAdd: CommandHandler = async ({ projectRoot, rest }) => {
@@ -191,7 +194,7 @@ const documentAdd: CommandHandler = async ({ projectRoot, rest }) => {
     throw new DocNexusError("invalid_params", "document add requires --draft <draft_id>");
   }
   const result = await ingestDraft(projectRoot, { draftId: options.draft, replace });
-  return json({ ...result, draft_id: options.draft, library_path: libraryRelativePath(result.file_path, projectRoot) });
+  return json({ ...result, draft_id: options.draft, library_path: displayPath(projectRoot, libraryRelativePath(result.file_path, projectRoot)) });
 };
 
 // Related-page impact tracking.
@@ -203,7 +206,7 @@ const IMPACT_OPTIONS = {
   set: ["--id", "--document", "--status", "--reason", "--revision"]
 };
 
-const impact: CommandHandler = async ({ projectRoot, subcommand, rest }) => {
+const impact: CommandHandler = async ({ projectRoot, subcommand, rest, host }) => {
   if (subcommand === undefined || !Object.hasOwn(IMPACT_OPTIONS, subcommand)) {
     throw new DocNexusError("invalid_params", "Usage: docnexus impact save|list|get|set");
   }
@@ -211,7 +214,7 @@ const impact: CommandHandler = async ({ projectRoot, subcommand, rest }) => {
   const options = parseOptions(rest);
   if (subcommand === "list") return json(await listImpacts(projectRoot, options.status));
   if (subcommand === "save" && options.file) {
-    return json(await saveImpact(projectRoot, parseJsonArtifact(await readProjectFile(projectRoot, options.file), "invalid_params", "impact file " + options.file)));
+    return json(await saveImpact(projectRoot, parseJsonArtifact(await readProjectFile(host ?? projectRoot, options.file, host ? projectRoot : undefined), "invalid_params", "impact file " + options.file)));
   }
   if (subcommand === "get" && options.id) return json(await getImpact(projectRoot, options.id));
   if (subcommand === "set" && options.id && options.document && options.status && options.reason && options.revision) {
@@ -327,14 +330,14 @@ const documentDelete: CommandHandler = async ({ projectRoot, rest }) => {
   return json(deleted);
 };
 
-const documentSync: CommandHandler = async ({ projectRoot, rest }) => {
+const documentSync: CommandHandler = async ({ projectRoot, rest, host }) => {
   requireKnownOptions(rest, ["--id", "--file", "--metadata-file"], option => `unknown document sync option: ${option}`);
   const options = parseOptions(rest);
   const metadata = options["metadata-file"]
-    ? parseJsonArtifact<DocNexusMetadata>(await readProjectFile(projectRoot, options["metadata-file"]), "invalid_params", "metadata file " + options["metadata-file"])
+    ? parseJsonArtifact<DocNexusMetadata>(await readProjectFile(host ?? projectRoot, options["metadata-file"], host ? projectRoot : undefined), "invalid_params", "metadata file " + options["metadata-file"])
     : undefined;
   const result = await syncManagedDocument(projectRoot, { id: options.id, file_path: options.file, metadata });
-  return json({ ...result, library_path: libraryRelativePath(result.file_path, projectRoot) });
+  return json({ ...result, library_path: displayPath(projectRoot, libraryRelativePath(result.file_path, projectRoot)) });
 };
 
 // Retrieval maintenance.
@@ -358,11 +361,11 @@ const graphAudit: CommandHandler = async ({ projectRoot }) => json(await auditGr
 const graphRepair: CommandHandler = async ({ projectRoot, rest }) =>
   json(await repairGraph(projectRoot, { force: rest.includes("--force") }));
 
-const embeddingsInstall: CommandHandler = async ({ projectRoot, rest }) => {
+const embeddingsInstall: CommandHandler = async ({ projectRoot, rest, host }) => {
   const [replace, args] = takeFlag(rest, "--replace");
   const options = parseOptions(args);
   if (!options.from) throw new DocNexusError("invalid_params", "embeddings install requires --from");
-  return json(await installEmbeddingModel(projectRoot, { sourcePath: await projectContainedPath(projectRoot, options.from), replace }));
+  return json(await installEmbeddingModel(projectRoot, { sourcePath: await projectContainedPath(host ?? projectRoot, options.from), replace }));
 };
 
 export const commands: Record<string, CommandDefinition> = {

@@ -1,6 +1,6 @@
 import { readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { workspaceDirectory } from "./layout.js";
+import { displayPath, workspaceDirectory } from "./layout.js";
 import { DocNexusError, rereadCommand } from "./errors.js";
 import { sha256, stableJson } from "./hash.js";
 import { isTimestamp } from "./metadata.js";
@@ -97,7 +97,7 @@ function view(root: string, record: ImpactRecord, snapshot: WorkspaceSnapshot) {
     return { ...page, recorded_status: checked.status, status: needsReview ? "needs_review" as const : checked.status,
       needs_review: needsReview, current_record_version: current.record_version, history };
   });
-  return { id: record.id, impact_path: `${directory(root)}/${record.id}.json`, created_at: record.created_at, updated_at: record.updated_at,
+  return { id: record.id, impact_path: displayPath(root, `${directory(root)}/${record.id}.json`), created_at: record.created_at, updated_at: record.updated_at,
     source: { ...record.input.source, file_path: record.source_path, current_record_version: source.record_version },
     scope: record.input.scope, limitations: record.input.limitations, pages,
     revision: sha256(stableJson([record, source, pages.map(page => basis(snapshot, page.id))])) };

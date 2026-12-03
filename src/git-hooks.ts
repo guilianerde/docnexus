@@ -388,6 +388,13 @@ async function validateChangedKnowledge(root: string, context: GitContext, chang
   return documents.length;
 }
 
+export async function validateSharedStagedProject(root: string, indexFile?: string): Promise<number> {
+  const context = await gitContext(root);
+  const index = indexFile ?? context.index;
+  const changed = await changedKnowledge(context, index);
+  return changed.length ? validateChangedKnowledge(root, context, changed, index) : 0;
+}
+
 const logLine = (log: Awaited<ReturnType<typeof openMergeLog>>, message: string) =>
   log.write(`[${new Date().toISOString()}] ${message}\n`);
 

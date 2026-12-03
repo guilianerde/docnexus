@@ -5,7 +5,7 @@ import { loadWorkspaceSnapshot, type WorkspaceSnapshot } from "./workspace-snaps
 import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { relative } from "node:path";
-import { recordsPath } from "./layout.js";
+import { recordsPath, sharedProjectId } from "./layout.js";
 import { assertNoSymbolicLinks } from "./workspace-io.js";
 import { withProjectLock } from "./project-lock.js";
 import { CHUNKING_SIGNATURE, chunkText } from "./chunker.js";
@@ -102,7 +102,7 @@ export async function withSyncedRetrieval<T>(root: string, options: { all?: bool
       const modelChanged = records.length > 0 && signature !== stored.get("embedding_signature");
       const stateChanged = modelChanged || stored.get("chunking_signature") !== CHUNKING_SIGNATURE;
       if (!options.all && state.in_sync && !stateChanged) {
-        await refreshFactViews(root, snapshot);
+        if (!sharedProjectId(root)) await refreshFactViews(root, snapshot);
         const result: IndexSyncResult = { result: "completed", processed_documents: 0, rebuilt_documents: 0,
           removed_documents: 0, embedded_chunks: 0, reused_chunks: 0 };
         recordSyncMetrics(result);
@@ -149,7 +149,7 @@ export async function withSyncedRetrieval<T>(root: string, options: { all?: bool
       return (await withRetrievalDatabase(root, async db => {
         await ensurePostgresStore(db);
         if ((await readIndexState(db)).get("index_generation") !== plan.generation) return { retry: true as const };
-        await refreshFactViews(root, current);
+        if (!sharedProjectId(root)) await refreshFactViews(root, current);
         // Invalidate other prepared plans before the first per-document commit,
         // including when a later document fails and the batch is retried.
         if (prepared.length || plan.orphaned.length || plan.stateChanged) await writeIndexState(db, "index_generation", randomUUID());

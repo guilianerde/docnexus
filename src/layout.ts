@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { readFileSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DocNexusError, parseJsonArtifact } from "./errors.js";
 
 export const PROJECT_FORMAT_VERSION = 7;
@@ -8,6 +9,31 @@ export const INTERNAL_DIRNAME = ".docnexus";
 export const WORKSPACE_DIRNAME = "docnexus";
 export const WORKSPACE_INSTALLATION_ENTRIES = ["package.json", "package-lock.json", "node_modules"];
 const initializing = new AsyncLocalStorage<{ root: string; directory: string }>();
+export const SHARED_BINDING = ".docnexus.json";
+export const SHARED_PROJECT_MARKER = ".docnexus-project.json";
+
+export function sharedHome(): string {
+  const home = resolve(process.env.DOCNEXUS_HOME || join(homedir(), ".docnexus"));
+  try { return realpathSync(home); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return home;
+  }
+}
+
+export function isSharedProjectId(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9_-]{0,79}$/.test(value)
+    && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(value);
+}
+
+export function sharedProjectId(root: string): string | undefined {
+  const id = basename(root);
+  return isSharedProjectId(id) && dirname(resolve(root)) === join(sharedHome(), "state") ? id : undefined;
+}
+
+export function displayPath(root: string, path: string): string {
+  return sharedProjectId(root) ? resolve(root, path) : path;
+}
 
 export function internalPath(projectRoot: string): string {
   return join(projectRoot, INTERNAL_DIRNAME);
@@ -31,6 +57,8 @@ export function normalizeOutputDirectory(projectRoot: string, value: string): st
 }
 
 export function workspaceDirectory(projectRoot: string): string {
+  const id = sharedProjectId(projectRoot);
+  if (id) return `../../repo/${id}`;
   const pending = initializing.getStore();
   if (pending?.root === resolve(projectRoot)) return join(pending.directory, WORKSPACE_DIRNAME).split(sep).join("/");
   let text: string;
