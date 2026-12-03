@@ -57,9 +57,16 @@ try {
   await mkdir(join(legacyWorkspace, "library"), { recursive: true });
   await writeFile(join(legacyWorkspace, "project.json"), JSON.stringify({ format_version: 6, initialized_at: "2026-01-01T00:00:00Z" }));
   await writeFile(join(legacyWorkspace, "library", "legacy.md"), "Remove this old-version knowledge during installation");
-  await run(npmExecutable, ["ci", "--prefix", installationDirectory, "--offline", "--omit=dev", "--no-audit", "--no-fund"], {
-    cwd: projectDirectory, env: npmEnvironment
-  });
+  const installArgs = ["ci", "--prefix", installationDirectory, "--omit=dev", "--no-audit", "--no-fund"];
+  try {
+    await run(npmExecutable, [...installArgs, "--offline"], { cwd: projectDirectory, env: npmEnvironment });
+  } catch (error) {
+    // A CI cache can miss a production tarball; retry once from the registry instead of failing the release smoke test.
+    if (!String(error.cause?.stderr).includes("ENOTCACHED")) throw error;
+    // The failed offline run already removed node_modules; npm ci refuses a damaged tree.
+    await rm(join(installationDirectory, "node_modules"), { recursive: true, force: true });
+    await run(npmExecutable, installArgs, { cwd: projectDirectory, env: npmEnvironment });
+  }
 
   assert(!await stat(legacyWorkspace).then(() => true).catch(() => false), "npm installation did not remove legacy DocNexus data");
 
