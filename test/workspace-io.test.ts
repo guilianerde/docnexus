@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 describe("hook file executability", () => {
-  it("requires the POSIX execute bit outside Windows", async () => {
+  it.skipIf(process.platform === "win32")("requires the POSIX execute bit outside Windows", async () => {
     const path = join(await root(), "hook");
     await writeFile(path, "#!/bin/sh\n", { mode: 0o600 });
     expect(await isExecutableFile(path)).toBe(false);
