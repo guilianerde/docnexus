@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 — 2026-12-03
+
+- Treat Windows Git hooks as executable when the script is a regular file, since Windows exposes no POSIX execute bit. `doctor` no longer reports `git_hooks_unavailable` for healthy hooks, and Windows CI is now blocking.
+- Retry the release tarball smoke install from the registry when the npm cache lacks a production tarball (`ENOTCACHED`); other install failures stay fatal.
+
 ## 1.0.0 — 2026-12-03
 
 - Install one global DocNexus CLI and register each project with an explicit knowledge directory. Choose a standalone Git remote with `--git-remote` or track knowledge in the enclosing business repository with `--use-host-git`.

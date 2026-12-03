@@ -37,7 +37,7 @@ try {
   const dependency = `file:${tarballPath}`;
   const lock = JSON.parse(await readFile(join(repositoryRoot, "package-lock.json"), "utf8"));
   lock.name = "docnexus-smoke";
-  lock.version = "1.0.0";
+  lock.version = sourceManifest.version;
   lock.packages[""] = { name: lock.name, version: lock.version, dependencies: { [sourceManifest.name]: dependency } };
   lock.packages[`node_modules/${sourceManifest.name}`] = {
     version: sourceManifest.version,
