@@ -46,6 +46,7 @@
 | `category_id`、`options` | 匿名分类、请求的 limit/预算/范围/分页参数；实际 limit 可能受 CLI 上限约束 |
 | `result_count`、`results` | search/普通 recall 的结果数及前 10 条匿名文档与关键词/向量名次；结果非空不表示问题有答案 |
 | `document_id`、`document_ids`、`returned_documents` | 全文读取、写入和分页返回的匿名身份；文档列表最多保留前 10 个身份 |
+| `draft_id`、`sealed_version` | 草稿与封存版本的匿名标识（项目密钥 HMAC），用于关联 `draft seal` 封存、`draft preview` 生成预览正文和 `document add` 入库的成功事件。不保存路径、正文或元数据 |
 | `evidence` | 交付块数、主文档数、事实/关系块数、完整 JSON 保守预算、截断及省略数 |
 | `metrics.snapshot_loads`、`document_count` | 调用内工作区快照加载次数与最近一次快照的文档数，不额外读取真源 |
 | `metrics.relationship_declarations` | 最近一次快照中 metadata 关系声明总数，包含重复声明，不是去重图边数 |

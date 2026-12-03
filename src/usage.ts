@@ -113,7 +113,7 @@ const actions: Record<string, readonly string[]> = {
   search: [], recall: [], doctor: [], status: [], concepts: [],
   document: ["list", "query", "get", "render", "classify", "sync", "delete", "add"],
   impact: ["save", "list", "get", "set"],
-  draft: ["new", "seal", "list", "discard"], facts: ["list"], index: ["status", "sync", "rebuild"],
+  draft: ["new", "seal", "preview", "list", "discard"], facts: ["list"], index: ["status", "sync", "rebuild"],
   graph: ["audit", "repair"], embeddings: ["install"], metadata: ["validate"], skills: ["sync", "link"]
 };
 
@@ -186,6 +186,8 @@ function summarize(event: UsageEvent, output: any, digest: (value: string) => st
       budget: output.delivery.budget_tokens, estimated_tokens: output.delivery.estimated_tokens };
   }
   if (typeof output.id === "string" && /^doc_[a-f0-9]{16}$/.test(output.id)) event.document_id = digest(output.id);
+  if (typeof output.sealed_version === "string" && /^[a-f0-9]{64}$/.test(output.sealed_version)) event.sealed_version = digest(output.sealed_version);
+  if (typeof output.draft_id === "string") event.draft_id = digest(output.draft_id);
   if (["created", "updated"].includes(output.operation)) event.operation = output.operation;
   if (Array.isArray(output.documents)) {
     event.returned_documents = output.documents.length;

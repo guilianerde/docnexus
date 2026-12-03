@@ -58,6 +58,39 @@ it("exports correlated pseudonyms without query text, document text, names, path
   expect((await events(other))[0].query_id).not.toBe(exported.events[0].query_id);
 });
 
+it("correlates draft previews and ingestion with their anonymized sealed versions", async () => {
+  const path = await root(); await command(path, ["usage", "enable"]);
+  const draft = await command(path, ["draft", "new"]);
+  const source = "PRIVATE_DRAFT_SOURCE_CANARY", body = "PRIVATE_DRAFT_BODY_CANARY", file = "PRIVATE_DRAFT_PATH_CANARY.md";
+  await writeFile(join(path, draft.artifacts.source), source);
+  await writeFile(join(path, draft.artifacts.document), body);
+  await writeFile(join(path, draft.artifacts.metadata), JSON.stringify(metadata));
+  const seal = ["draft", "seal", "--id", draft.draft_id, "--file", file, "--base-version", "new"];
+  const preview = ["draft", "preview", "--id", draft.draft_id];
+  const first = await command(path, seal);
+  await command(path, preview);
+  await writeFile(join(path, draft.artifacts.document), body + " updated");
+  const second = await command(path, seal);
+  await command(path, preview);
+  await command(path, ["document", "add", "--draft", draft.draft_id]);
+
+  const report = await command(path, ["usage", "export"]);
+  const [, sealed, previewed, resealed, previewedAgain, added] = report.events;
+  expect(report.events.map((event: { action: string }) => event.action)).toEqual(["new", "seal", "preview", "seal", "preview", "add"]);
+  expect(sealed.draft_id).toMatch(/^[a-f0-9]{64}$/);
+  expect(sealed.sealed_version).toMatch(/^[a-f0-9]{64}$/);
+  expect(resealed.sealed_version).not.toBe(sealed.sealed_version);
+  expect(resealed).toMatchObject({ draft_id: sealed.draft_id, sealed_version: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  expect(previewed).toMatchObject({ draft_id: sealed.draft_id, sealed_version: sealed.sealed_version });
+  for (const event of [previewedAgain, added]) {
+    expect(event).toMatchObject({ draft_id: sealed.draft_id, sealed_version: resealed.sealed_version });
+  }
+  const text = JSON.stringify(report);
+  for (const secret of [draft.draft_id, first.sealed_version, second.sealed_version, source, body, file, metadata.title]) {
+    expect(text).not.toContain(secret);
+  }
+});
+
 it("measures retrieval work and evidence delivery without another index or snapshot scan", async () => {
   const path = await root(); await seed(path); await command(path, ["usage", "enable"]);
   await command(path, ["recall", query, "--limit", "1"]);
