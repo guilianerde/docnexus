@@ -1,4 +1,5 @@
-import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { access, lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join, sep } from "node:path";
 
 export async function assertNoSymbolicLinks(root: string, relativePath: string, checkedPaths?: Map<string, Promise<boolean>>): Promise<void> {
@@ -28,6 +29,17 @@ export async function readIfExists(path: string): Promise<string | undefined> {
     if (error.code === "ENOENT") return undefined;
     throw error;
   });
+}
+
+export async function isExecutableFile(path: string): Promise<boolean> {
+  const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (info?.isFile() !== true) return false;
+  // Windows has no POSIX execute bit; Git for Windows runs hook files regardless of mode.
+  if (process.platform === "win32") return true;
+  return access(path, constants.X_OK).then(() => true, () => false);
 }
 
 export async function syncDirectory(path: string): Promise<void> {

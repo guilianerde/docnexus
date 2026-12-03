@@ -1,4 +1,4 @@
-import { chmod, lstat, realpath, rename, rm } from "node:fs/promises";
+import { chmod, realpath, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { DocNexusError } from "./errors.js";
 import { validateRegisteredStagedProject, type GitHooksHealth } from "./git-hooks.js";
@@ -6,7 +6,7 @@ import { registeredGitMode, withRegisteredWorkspace } from "./layout.js";
 import { withPathLock } from "./project-lock.js";
 import { assertNoPendingTextTransaction } from "./text-transaction.js";
 import { registeredRepositoryBranch, runWorkspaceGit } from "./workspace-git.js";
-import { assertNoSymbolicLinks, atomicWrite, readIfExists } from "./workspace-io.js";
+import { assertNoSymbolicLinks, atomicWrite, isExecutableFile, readIfExists } from "./workspace-io.js";
 
 const events = ["pre-commit", "pre-merge-commit"];
 const marker = "# DocNexus project knowledge Git hook";
@@ -58,7 +58,7 @@ export async function manageRegisteredGitHooks(repository: string, action: strin
     const hooks = [];
     for (const entry of entries) {
       const current = (await readIfExists(entry.path)) === script;
-      const executable = current && Boolean((await lstat(entry.path)).mode & 0o111);
+      const executable = current && await isExecutableFile(entry.path);
       hooks.push({ name: entry.name, installed: current, current, executable });
     }
     const installed = hooks.every(hook => hook.installed);

@@ -32,7 +32,7 @@ DocNexus 采用分层项目记忆：Markdown 当前知识、来源时间线、PG
 - 机器错误协议、`--json` 失败输出、`protocol` 发现与 doctor 结构化 issues。
 - 本地只读文档浏览页支持分类分布、跨页搜索、正文目录和左栏折叠，提供全量/分页文档查询接口。
 - 本地使用记录、匿名指标、显式反馈与单文件导出。
-- 确定性测试、真实离线模型 E2E、安装包冒烟测试；CI 覆盖 Linux 原生 Postgres，以及 macOS / Windows 上的 PGLite 路径（Windows 首次通过前为非阻塞）。
+- 确定性测试、真实离线模型 E2E、安装包冒烟测试；CI 覆盖 Linux 原生 Postgres，以及 macOS / Windows 上的 PGLite 路径。
 - 固定中英文检索评估集、扩展质量基线（开发/保留集分开）与知识维护程序回放，详见[检索评估](../operations/retrieval-evaluation.md)和[知识维护评估](../operations/knowledge-evaluation.zh-CN.md)。
 
 ## 已知缺口
@@ -40,7 +40,7 @@ DocNexus 采用分层项目记忆：Markdown 当前知识、来源时间线、PG
 - 缺失时区、多页并发修订、原生宿主自动激活与全库影响覆盖尚未经独立模型实测。
 - 现有智能体验收为单一临时项目内顺序多题，不能外推为准确率；skills 跳过分类的独立模型行为未单独实测。
 - 尚无 100 / 1000 / 10000 文档规模的性能基准。
-- Windows 上的锁、重命名与恢复行为尚无通过记录。
+- Windows 平台矩阵仍需积累锁、重命名与恢复行为的完整通过记录。
 
 ## 后续优化顺序
 

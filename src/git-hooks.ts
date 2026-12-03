@@ -9,7 +9,7 @@ import { asDocNexusError, DocNexusError } from "./errors.js";
 import { sha256, stableJson } from "./hash.js";
 import { workspacePath } from "./layout.js";
 import { withProjectLock } from "./project-lock.js";
-import { assertNoSymbolicLinks, atomicWrite, ensureIgnoredEntries, readIfExists, syncDirectory } from "./workspace-io.js";
+import { assertNoSymbolicLinks, atomicWrite, ensureIgnoredEntries, isExecutableFile, readIfExists, syncDirectory } from "./workspace-io.js";
 import { readGitBlobs, readGitTree, runWorkspaceGit } from "./workspace-git.js";
 import { gitContext, generatedPath, knowledgePath, mergeParents, parseIndexEntries, readIndex, readIndexAssets, readIndexEntries, type GitContext, type GitIndexEntry } from "./git-index.js";
 import { prepareGitMerge } from "./git-merge-sync.js";
@@ -638,7 +638,7 @@ export async function inspectGitHooks(projectRoot: string): Promise<GitHooksHeal
       throw error;
     });
     const script = info?.isFile() ? await readIfExists(path) : undefined;
-    const executable = info?.isFile() === true && await access(path, constants.X_OK).then(() => true, () => false);
+    const executable = await isExecutableFile(path);
     return { name, installed: script?.includes(MARKER) === true,
       executable,
       current: script === renderGitHook(event, location.owner, location.projectRelative, context.prefix, location.runtimeRelative) };
